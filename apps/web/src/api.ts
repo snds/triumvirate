@@ -239,6 +239,10 @@ export interface VendorOffers {
   items: (AppraisedItem & { vendorHash: number; vendorName: string })[];
   grades: Record<string, CommunityAppraisal>;
 }
+/** Items the server first saw in the last `days` days, newest first. The same on every device. */
+export interface RecentDrops { days: number; since: string; startedAt: string | null; drops: { instanceId: string; at: string }[] }
+export const fetchDrops = async (days: number): Promise<RecentDrops> => json(await fetch(`/api/drops?days=${days}`));
+
 export const fetchVendorOffers = async (refresh = false): Promise<VendorOffers> =>
   json(await fetch(`/api/community/vendors${refresh ? '?refresh=1' : ''}`), sameOriginImages);
 

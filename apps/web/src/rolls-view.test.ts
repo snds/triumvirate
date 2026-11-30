@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AppraisedItem, CommunityAppraisal } from '@triumvirate/core';
-import { decodeFilters, defaultFilters, encodeFilters, followCharacter, groupByType, groupItems, locationKey, meetsGrade, passes, pct, updateStream } from './rolls-view.ts';
+import { decodeFilters, defaultFilters, encodeFilters, followCharacter, groupByType, groupItems, locationKey, meetsGrade, passes, pct } from './rolls-view.ts';
 
 const gun = (o: Partial<AppraisedItem>): AppraisedItem => ({
   location: 'Vault', owner: 'vault', name: 'X', type: 'Hand Cannon', bucket: '', equipped: false, itemHash: 1,
@@ -87,14 +87,7 @@ test('groups by slot, element, or grade, and sorts by power or newest', () => {
   assert.deepEqual(groupItems(items, grades, 'element', 'name').map((g) => g.type), ['Kinetic', 'Solar']);
 });
 
-test('the activity stream takes stock first, then lists only new drops', () => {
-  const first = updateStream(undefined, [gun({ instanceId: '1' })]);
-  assert.deepEqual(first.added, []);
-  const next = updateStream(first.state, [gun({ instanceId: '1' }), gun({ instanceId: '2', name: 'New' })], new Date('2026-11-24T20:00:00Z'));
-  assert.deepEqual(next.added.map((d) => d.name), ['New']);
-  assert.equal(next.state.drops[0]!.at, '2026-11-24T20:00:00.000Z');
-  // Dismantled: it leaves the stream.
-  assert.deepEqual(updateStream(next.state, [gun({ instanceId: '1' })]).state.drops, []);
+test('the activity stream grade bar', () => {
   assert.equal(meetsGrade('A', 'B'), true);
   assert.equal(meetsGrade('C', 'B'), false);
   assert.equal(meetsGrade(undefined, 'F'), false);
