@@ -10,6 +10,7 @@ import { CharacterPicker } from './CharacterPicker.tsx';
 import { Tab as TabButton, TabList, TabPanel, Tabs } from '../ui/Tabs.tsx';
 import { CosmeticsTab } from './CosmeticsTab.tsx';
 import { Icon } from './Icon.tsx';
+import { PageHead } from './PageHead.tsx';
 import { Reveal, Sk } from './Skeleton.tsx';
 
 type Tab = 'titles' | 'triumphs' | 'nearly' | 'tracked' | 'catalysts' | 'patterns' | 'exotics' | 'cosmetics';
@@ -94,10 +95,12 @@ export function RecordsView({ characters, characterId, onCharacter, query, onToa
 
   return (
     <section className="records" aria-label="Records">
+      <Tabs value={tab} onChange={(t) => { setTab(t); setOpenTitle(undefined); }}>
+      <PageHead>
       <header className="records__header">
-        <div>
-          <h2 className="records__title">Records</h2>
-          <p className="muted records__lede">
+        <div className="page-head__titles">
+          <h2 className="records__title page-head__title">Records</h2>
+          <p className="muted records__lede page-head__lede">
             {data
               ? <>Triumph score <strong className="records__score">{data.score.active.toLocaleString()}</strong>{data.score.legacy ? ` · legacy ${data.score.legacy.toLocaleString()}` : ''}. Checked {timeAgo(data.fetchedAt)}{character ? `, as your ${character.className}` : ''}.</>
               : 'Titles, triumphs, and what you\'re closest to finishing.'}
@@ -108,7 +111,6 @@ export function RecordsView({ characters, characterId, onCharacter, query, onToa
         )}
       </header>
 
-      <Tabs value={tab} onChange={(t) => { setTab(t); setOpenTitle(undefined); }}>
       <div className="records__tools">
         <TabList label="Records section" className="segmented">
           {TABS.map((t) => (
@@ -125,6 +127,7 @@ export function RecordsView({ characters, characterId, onCharacter, query, onToa
           <Icon name="refresh" />
         </button>
       </div>
+      </PageHead>
 
       {error && <p className="records__error" role="alert"><Icon name="warning" /> {error}</p>}
 

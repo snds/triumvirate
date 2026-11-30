@@ -14,6 +14,7 @@ import { usePref } from '../prefs.ts';
 import { ItemTile } from './ItemTile.tsx';
 import { ModeIcon, ROLE_MODE, USE_MODE, useMode } from './ModeIcon.tsx';
 import { Icon } from './Icon.tsx';
+import { PageHead } from './PageHead.tsx';
 import { timeAgo } from '../inventory.ts';
 import { useCompact } from '../media.ts';
 import { FarmingSheet } from './FarmingSheet.tsx';
@@ -318,9 +319,10 @@ export function RollsView({ items, syncedAt, activeClass, onSelect, onChanged, o
       )}
 
       <div className="rolls__main">
+        <PageHead>
         <header className="rolls__head">
-          <div className="rolls__title-row">
-            <h2 className="vault__title">Roll appraiser <span className="vault__count">{shown.length} of {weapons.length}</span></h2>
+          <div className="rolls__title-row page-head__titles">
+            <h2 className="vault__title page-head__title">Roll appraiser <span className="vault__count">{shown.length} of {weapons.length}</span></h2>
             <button className="button rolls__targets" onClick={() => setFarming(true)} aria-haspopup="dialog">
               <Icon name="target" /> Farming targets
             </button>
@@ -347,13 +349,14 @@ export function RollsView({ items, syncedAt, activeClass, onSelect, onChanged, o
               ))}
             </div>
           )}
-          <p className="muted">
+          <p className="muted page-head__lede">
             {error ? `Community data isn't available: ${error}`
               : !data ? <><span className="visually-hidden">Loading community data</span><Sk kind="line" style={{ display: 'inline-block', width: 'min(28em, 80%)' }} /></>
               : data.samples === 0 ? 'No community data yet. Run a crawl to fill it in.'
               : `Grades come from ${data.samples.toLocaleString()} rolls seen in public matches${data.builtAt ? `, updated ${timeAgo(data.builtAt)}` : ''}.`}
           </p>
         </header>
+        </PageHead>
         {groups.length === 0 && <p className="empty">No weapons match these filters.</p>}
         {groups.map((g) => {
           const open = !closedGroups.has(g.type);

@@ -7,6 +7,7 @@ import { ACTIVITY_LABEL, dimSearch, type AppraisedItem, type ArmorKeep, type Arm
 import { decideCleanup, fetchCleanup, pullCleanup, type CleanupStatus } from '../api.ts';
 import { BUILD_MODE, ModeIcon } from './ModeIcon.tsx';
 import { Icon } from './Icon.tsx';
+import { PageHead } from './PageHead.tsx';
 import { ItemTile } from './ItemTile.tsx';
 import { ACTIVITY_HINT, ACTIVITY_ICON, BuildsSheet } from './BuildsSheet.tsx';
 import { Segment, Segmented } from '../ui/Segmented.tsx';
@@ -89,10 +90,11 @@ export function CleanupView({ characters, items, itemSets, characterId, onCharac
 
   return (
     <section className="cleanup">
+      <PageHead>
       <header className="cleanup__header">
-        <div>
-          <h2 className="vault__title"><Icon name="autopilot" /> Cleanup autopilot</h2>
-          <p className="muted">
+        <div className="page-head__titles">
+          <h2 className="vault__title page-head__title"><Icon name="autopilot" /> Cleanup autopilot</h2>
+          <p className="muted page-head__lede">
             {picks.length === 0
               ? 'Nothing new to decide on.'
               : `${safe.length} safe ${safe.length === 1 ? 'pick' : 'picks'} and ${check.length} worth a look, from your wish list${status.community ? ', community popularity,' : ''} and armor stats.`}
@@ -110,6 +112,7 @@ export function CleanupView({ characters, items, itemSets, characterId, onCharac
           )}
         </div>
       </header>
+      </PageHead>
       {buildsOpen && (
         <BuildsSheet
           items={items}

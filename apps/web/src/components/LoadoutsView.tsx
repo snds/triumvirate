@@ -13,6 +13,7 @@ import { LoadoutEditor } from './LoadoutEditor.tsx';
 import { OptimizerSheet } from './OptimizerSheet.tsx';
 import { CharacterPicker } from './CharacterPicker.tsx';
 import { Icon } from './Icon.tsx';
+import { PageHead } from './PageHead.tsx';
 import { Sheet } from '../ui/Sheet.tsx';
 
 interface Props {
@@ -94,15 +95,17 @@ export function LoadoutsView({ inv, characterId, onCharacter, onSelect, onSettle
 
   return (
     <section className="loadouts" aria-label="Loadouts">
+      <PageHead>
       <header className="loadouts__header">
-        <div>
-          <h2 className="loadouts__title">Loadouts</h2>
-          <p className="muted loadouts__lede">Equipping works in orbit, in a social space, or offline.</p>
+        <div className="page-head__titles">
+          <h2 className="loadouts__title page-head__title">Loadouts</h2>
+          <p className="muted loadouts__lede page-head__lede">Equipping works in orbit, in a social space, or offline.</p>
         </div>
         {inv.characters.length > 1 && (
           <CharacterPicker className="loadouts__picker" characters={inv.characters} value={character.id} onChange={onCharacter} />
         )}
       </header>
+      </PageHead>
 
       <article className={`loadout-card loadout-card--current${elementClass(character.subclass)}`}>
         <div className="loadout-card__head">
