@@ -147,7 +147,7 @@ export function AgentPanel({ enabled, open, about, onClose, onStatus, width, onW
       <ResizeHandle width={width} onWidth={onWidth} />
       <header className="agent__header">
         {history ? (
-          <button className="icon-button" onClick={() => setHistory(null)} aria-label="Back to chat" title="Back to chat">
+          <button className="icon-button agent__back" onClick={() => setHistory(null)} aria-label="Back to chat" title="Back to chat">
             <Icon name="back" />
           </button>
         ) : null}
@@ -190,7 +190,7 @@ export function AgentPanel({ enabled, open, about, onClose, onStatus, width, onW
       </p>
       {history && (
         <div className="agent__history">
-          {history.length === 0 && <p className="muted">No saved chats yet. Each chat is saved after every answer.</p>}
+          {history.length === 0 && <p className="muted agent__empty">No saved chats yet. Each chat is saved after every answer.</p>}
           <ul className="chat-list">
             {history.map((c) => (
               <li key={c.id} className={`chat-list__item${c.id === chatId ? ' is-current' : ''}`}>
