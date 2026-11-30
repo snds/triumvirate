@@ -38,3 +38,28 @@ test('vendorWeapons reads legendary weapons for sale with their perk columns, on
   assert.deepEqual(r.perks?.[0]?.map((p) => [p.name, p.active]), [['Explosive Payload', true], ['Rewind Rounds', false]]);
   assert.equal(r.movable, undefined);
 });
+
+test('sub-pages the all-vendors call left out are found and folded in, so their weapons get read', async () => {
+  const { missingSubVendors, mergeVendorResponses } = await import('./vendors.ts');
+  const m = { ...manifest, items: { ...manifest.items, 900: { displayProperties: { name: 'Strange Gear' }, itemTypeDisplayName: '', itemType: 0, inventory: {} } } } as unknown as ManifestTables;
+  const xur = { sales: { data: { 10: { saleItems: { 0: { itemHash: 900, vendorItemIndex: 0 } } } } }, vendors: { data: { 10: { enabled: true } } } } as any;
+  // Links only for the placeholder; a vendor already in the response isn't asked for again.
+  assert.deepEqual(missingSubVendors(xur, m, (h) => (h === 900 ? 77 : undefined)), [77]);
+  assert.deepEqual(missingSubVendors({ ...xur, sales: { data: { ...xur.sales.data, 77: { saleItems: {} } } } }, m, () => 77), []);
+  const single = {
+    vendor: { data: { enabled: true } },
+    sales: { data: response.sales.data[77].saleItems },
+    itemComponents: response.itemComponents[77],
+  } as any;
+  const merged = mergeVendorResponses(xur, [{ vendorHash: 77, response: single }]);
+  assert.ok(merged.vendors?.data?.[77]);
+  const rows = vendorWeapons([{ characterId: 'c1', vendors: merged }], m, () => 'Strange Gear Offers');
+  assert.deepEqual(rows.map((r) => r.name), ['Sold Gun']);
+});
+
+test('vendors selling weapons without socket data are flagged for a one-vendor fetch', async () => {
+  const { vendorsMissingRolls } = await import('./vendors.ts');
+  // Vendor 77 has sockets for its gun (0) but not the blue one (2 has them too); vendor 88 has none.
+  const r = { ...response, sales: { data: { ...response.sales.data, 88: { saleItems: { 0: { itemHash: 100, vendorItemIndex: 0 } } } } } };
+  assert.deepEqual(vendorsMissingRolls(r, manifest), [88]);
+});

@@ -280,7 +280,9 @@ export function RollsView({ items, syncedAt, activeClass, onSelect, onChanged, o
                   {vendorError ? <p className="muted activity__empty">Vendors aren't available: {vendorError}</p>
                     : !vendors ? <p className="muted activity__empty">Checking vendors…</p>
                     : vendorMatches.length === 0
-                      ? <p className="muted activity__empty">No vendor weapon at {settings.streamMin} or better matches your filters right now ({vendors.items.length} checked).</p>
+                      ? <p className="muted activity__empty">{vendors.items.length
+                          ? <>No vendor weapon at {settings.streamMin} or better matches your filters right now ({vendors.items.length} checked).</>
+                          : <>No vendor is selling a rolled weapon right now.</>}</p>
                       : <ul className="activity__list">
                           {vendorMatches.map((i) => (
                             <ActivityRow key={i.instanceId} item={i} c={vendors.grades[i.instanceId!]} meta={i.vendorName} onSelect={onSelect} />

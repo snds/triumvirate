@@ -5,11 +5,11 @@ import { dirname, join } from 'node:path';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { Hono, type Context } from 'hono';
 import { getMembershipDataForCurrentUser } from 'bungie-api-ts/user';
-import { equipItem, equipItems, equipLoadout, getDestinyEntityDefinition, getProfile, getPublicMilestones, getVendors, insertSocketPlugFree, pullFromPostmaster, setItemLockState, snapshotLoadout, transferItem, updateLoadoutIdentifiers, type DestinyProfileResponse, type DestinyRecordDefinition, type DestinyVendorDefinition, type DestinyVendorGroupDefinition, type DestinyDestinationDefinition, type DestinyProgressionDefinition } from 'bungie-api-ts/destiny2';
+import { equipItem, equipItems, equipLoadout, getDestinyEntityDefinition, getProfile, getPublicMilestones, getVendor, getVendors, insertSocketPlugFree, pullFromPostmaster, setItemLockState, snapshotLoadout, transferItem, updateLoadoutIdentifiers, type DestinyProfileResponse, type DestinyRecordDefinition, type DestinyVendorDefinition, type DestinyVendorsResponse, type DestinyVendorGroupDefinition, type DestinyDestinationDefinition, type DestinyProgressionDefinition } from 'bungie-api-ts/destiny2';
 import Anthropic from '@anthropic-ai/sdk';
 import {
   applyEquip, applyLock, applyPlug, applyStep, applyPullStack, planCollectPostmaster, appraise, cleanLoadout, planEquip, summarizeGameLoadouts, type ActionStep, type EquipPlan, appraiseCommunity, communityFor, topWeapons, authorizeUrl, planMove, rollOptions, cleanupCandidates, armorKeeps, cleanBuilds, type PopularBuild, farmTargets, decideCleanup, openPicks, planPull, queuedItems, reconcileCleanup, clearedSince, type CleanupAction, type GradeLookup, createHttpClient, exchangeCode, loadManifest, loadRecordTables, recordsScreen, exoticGaps, markDeepsight, suggestBuilds, itemOrnaments, hiddenVendorCategory, type RecordTables, needsRefresh, seasonSummary, trackedProgressions, artifactBoard,
-  refreshTokens, buildSubclassIndex, withSubclassArt, cosmetics, thisWeek, weekHashes, weekModifierHashes, type EventCardDef, type ThisWeek, type WeekDefs, summarizeAccount, summarizeCharacters, summarizeProfile, vendorWeapons, type AppraisedItem, type VendorRow, type BungieConfig,
+  refreshTokens, buildSubclassIndex, withSubclassArt, cosmetics, thisWeek, weekHashes, weekModifierHashes, type EventCardDef, type ThisWeek, type WeekDefs, summarizeAccount, summarizeCharacters, summarizeProfile, vendorWeapons, placeholderSaleHashes, missingSubVendors, mergeVendorResponses, vendorsMissingRolls, type AppraisedItem, type VendorRow, type BungieConfig,
   type ManifestTables, type Tokens, type WishList, buildDigest, digestFacts, digestNotice, type Digest,
   applyWatchCheck, bungieUrl, cleanWantedPerks, findWatchHits, forgetWatch, watchNotice, GRADES, type Grade, type WatchState,
   type SavedLoadout, type CleanupState, type WatchEntry,
@@ -489,6 +489,30 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
   // Weapons your vendors sell right now, graded the same way. Offers change at daily and weekly
   // resets, so one pull is reused for 15 minutes (or until ?refresh).
   const vendorNames = new Map<number, string>();
+  const defs = createDefsCache(store.dataDir);
+  /**
+   * The all-vendors call leaves out sub-pages (Xûr's Strange Gear, a vendor's Weapons page), which
+   * is where most rolled weapons are sold, and can come back without sale items' sockets. Ask for
+   * each such vendor on its own (that call sends sockets) and fold it in.
+   */
+  async function withSubVendors(
+    http: ReturnType<typeof createHttpClient>,
+    who: { membershipType: number; destinyMembershipId: string; characterId: string },
+    vendors: DestinyVendorsResponse,
+    components: number[],
+  ): Promise<DestinyVendorsResponse> {
+    const idefs = await defs.many<{ preview?: { previewVendorHash?: number } }>(http, manifest!.version, 'DestinyInventoryItemDefinition', placeholderSaleHashes(vendors, manifest!));
+    const missing = [...new Set([
+      ...missingSubVendors(vendors, manifest!, (h) => idefs.get(h)?.preview?.previewVendorHash || undefined),
+      // Vendors whose weapons or armor came back without sockets (no perks, no stats to grade).
+      ...vendorsMissingRolls(vendors, manifest!, { armor: true }),
+    ])].slice(0, 16);
+    const singles = (await Promise.all(missing.map((vendorHash) =>
+      getVendor(http, { ...who, vendorHash, components: components as never })
+        .then(({ Response: response }) => ({ vendorHash, response }), () => undefined),
+    ))).filter((x): x is NonNullable<typeof x> => !!x);
+    return mergeVendorResponses(vendors, singles);
+  }
   let vendorCache: { at: number; key: string; rows: (VendorRow & { appraisal?: AppraisedItem['appraisal'] })[] } | undefined;
   /** Vendor weapons with grades. Needs a loaded inventory. */
   async function vendorOffers(t: Tokens, refresh: boolean) {
@@ -498,12 +522,11 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
       const http = createHttpClient(cfg.apiKey, t.accessToken);
       const responses = [];
       for (const ch of lastView.characters) {
-        const { Response: vendors } = await getVendors(http, {
-          membershipType: current.membershipType, destinyMembershipId: current.membershipId, characterId: ch.id,
-          // Vendors, VendorSales, ItemInstances, ItemStats, ItemSockets, ItemReusablePlugs.
-          components: [400, 402, 300, 304, 305, 310] as never,
-        });
-        responses.push({ characterId: ch.id, vendors });
+        const who = { membershipType: current.membershipType, destinyMembershipId: current.membershipId, characterId: ch.id };
+        // Vendors, VendorSales, ItemInstances, ItemStats, ItemSockets, ItemReusablePlugs.
+        const components = [400, 402, 300, 304, 305, 310];
+        const { Response: all } = await getVendors(http, { ...who, components: components as never, filter: 0 as never });
+        responses.push({ characterId: ch.id, vendors: await withSubVendors(http, who, all, components) });
       }
       // Vendor names aren't in our item tables; look up each vendor once.
       const hashes = new Set(responses.flatMap((r) => Object.keys(r.vendors.sales?.data ?? {}).map(Number)));
@@ -535,7 +558,6 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
   // Everything one character's vendors sell, grouped like the game does, with costs, ownership,
   // ranks, weapon grades, and armor that beats what you have for a build. One pull per character
   // is reused for 15 minutes (or until ?refresh).
-  const defs = createDefsCache(store.dataDir);
   const vendorScreens = new Map<string, { at: number; key: string; body: unknown }>();
   // One lore entry, for the item dialog's Lore tab. Fetched from Bungie once per manifest, then cached:
   // the whole lore table is megabytes and the app reads one entry at a time.
@@ -593,13 +615,12 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
     if (hit && hit.key === key && !c.req.query('refresh') && Date.now() - hit.at < 15 * 60_000) return c.json(hit.body);
 
     const mv = manifest.version;
-    const [{ Response: vendors }, { Response: collections }] = await Promise.all([
-      getVendors(http, {
-        membershipType: current.membershipType, destinyMembershipId: current.membershipId, characterId,
-        // Vendors, VendorCategories, VendorSales, ItemInstances, ItemStats, ItemSockets, ItemReusablePlugs.
-        components: [400, 401, 402, 300, 304, 305, 310] as never,
-        filter: 0 as never,
-      }),
+    const who = { membershipType: current.membershipType, destinyMembershipId: current.membershipId, characterId };
+    // Vendors, VendorCategories, VendorSales, ItemInstances, ItemStats, ItemSockets, ItemReusablePlugs.
+    const components = [400, 401, 402, 300, 304, 305, 310];
+    const [vendors, { Response: collections }] = await Promise.all([
+      getVendors(http, { ...who, components: components as never, filter: 0 as never })
+        .then(({ Response: all }) => withSubVendors(http, who, all, components)),
       // Collectibles: which cosmetics and gear you already own.
       getProfile(http, { membershipType: current.membershipType, destinyMembershipId: current.membershipId, components: [800] as never }),
     ]);
