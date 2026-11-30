@@ -10,7 +10,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import {
   applyEquip, applyLock, applyPlug, applyStep, applyPullStack, planCollectPostmaster, appraise, cleanLoadout, planEquip, summarizeGameLoadouts, type ActionStep, type EquipPlan, appraiseCommunity, communityFor, topWeapons, authorizeUrl, planMove, rollOptions, cleanupCandidates, armorKeeps, cleanBuilds, type PopularBuild, farmTargets, decideCleanup, openPicks, planPull, queuedItems, reconcileCleanup, clearedSince, type CleanupAction, type GradeLookup, createHttpClient, exchangeCode, loadManifest, loadRecordTables, recordsScreen, exoticGaps, markDeepsight, suggestBuilds, itemOrnaments, hiddenVendorCategory, type RecordTables, needsRefresh, seasonSummary, trackedProgressions, artifactBoard,
   refreshTokens, markRecordSeasons, seasonOptions, buildSubclassIndex, withSubclassArt, cosmetics, thisWeek, weekHashes, weekModifierHashes, type EventCardDef, type ThisWeek, type WeekDefs, summarizeAccount, summarizeCharacters, summarizeProfile, vendorWeapons, placeholderSaleHashes, missingSubVendors, mergeVendorResponses, vendorsMissingRolls, type AppraisedItem, type VendorRow, type BungieConfig,
-  type ManifestTables, type Tokens, type WishList, buildDigest, digestFacts, digestNotice, type Digest,
+  type ManifestTables, type Tokens, type WishList, buildDigest, digestFacts, digestNotice, type Digest, recentDrops,
   applyWatchCheck, bungieUrl, cleanWantedPerks, findWatchHits, forgetWatch, watchNotice, GRADES, type Grade, type WatchState,
   type SavedLoadout, type CleanupState, type WatchEntry,
   vendorScreen, fillCategoryVars, balancesFrom, bestInSlot,
@@ -31,6 +31,7 @@ import { createDigestStore, localDate, validDigestDate } from './digests.ts';
 import { createCleanupStore } from './cleanup-store.ts';
 import { createBuildStore } from './builds-store.ts';
 import { createWatchStore } from './watch-store.ts';
+import { createDropsStore } from './drops-store.ts';
 
 // Component numbers from Bungie's DestinyComponentType (a const enum, so written as literals).
 const COMPONENTS = [
@@ -1224,6 +1225,15 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
     updateLoadoutIdentifiers(http, { loadoutIndex: b.index, characterId: b.characterId, membershipType, colorHash: b.colorHash, iconHash: b.iconHash, nameHash: b.nameHash })));
 
   // Turns a raw snapshot into what the web app and the agent see: items with roll verdicts, plus cleanup picks.
+  const drops = createDropsStore(store.dataDir);
+  /** Items first seen in the last `days` days (1 to 31, default 7), newest first, from any device. */
+  app.get('/api/drops', async (c) => {
+    const days = Math.min(31, Math.max(1, Math.round(Number(c.req.query('days')) || 7)));
+    const ledger = await drops.read();
+    const since = new Date(Date.now() - days * 86_400_000);
+    return c.json({ days, since: since.toISOString(), startedAt: ledger?.startedAt ?? null, drops: ledger ? recentDrops(ledger, since) : [] });
+  });
+
   async function buildView(snap: Snapshot): Promise<View> {
     const list = await deps.wishList();
     // Community grades sharpen cleanup picks; a new nightly rollup means a new view.
@@ -1236,6 +1246,8 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
         ? { ...i, appraisal: appraise(i.itemHash, new Set(i.perks.flat().map((p) => p.name)), list, manifest!) }
         : i,
     );
+    // Dates new arrivals for the activity stream. A failed write only costs a date, never the view.
+    await drops.record(items.flatMap((i) => (i.instanceId ? [i.instanceId] : []))).catch((e) => console.error('Drop ledger failed:', e));
     const characters = summarizeCharacters(snap.profile, manifest!, snap.titles);
     const account = summarizeAccount(snap.profile, manifest!);
     const grades: GradeLookup = {};

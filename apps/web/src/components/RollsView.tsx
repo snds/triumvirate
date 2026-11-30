@@ -3,12 +3,12 @@
 // a letter grade per copy, PvE / PvP marks on perks, and an arrow where a better option exists.
 import { useEffect, useMemo, useState } from 'react';
 import type { AppraisedItem, CommunityAppraisal, Grade, PerkMark, PerkOption, Role, Verdict } from '@triumvirate/core';
-import { scoreRoll, toGrade } from '@triumvirate/core/browser';
-import { applyPerks, fetchCommunityAppraisals, fetchVendorOffers, type CommunityAppraisals, type VendorOffers } from '../api.ts';
+import { DROP_WINDOW_DAYS, scoreRoll, toGrade, type DropWindow } from '@triumvirate/core/browser';
+import { applyPerks, fetchCommunityAppraisals, fetchDrops, fetchVendorOffers, type CommunityAppraisals, type RecentDrops, type VendorOffers } from '../api.ts';
 import {
   decodeFilters, defaultFilters, encodeFilters, followCharacter, GRADE_ORDER, GROUP_LABEL, groupItems, isAppraisable, locationKey,
-  meetsGrade, passes, pct, ROLE_LABEL, ROLL_TYPE_LABEL, SORT_LABEL, updateStream,
-  type GroupBy, type RollFilters, type RollType, type SavedFilters, type SortBy, type StreamState,
+  meetsGrade, passes, pct, ROLE_LABEL, ROLL_TYPE_LABEL, SORT_LABEL,
+  type GroupBy, type RollFilters, type RollType, type SavedFilters, type SortBy,
 } from '../rolls-view.ts';
 import { usePref } from '../prefs.ts';
 import { ItemTile } from './ItemTile.tsx';
@@ -33,6 +33,7 @@ const ROLES = Object.keys(ROLE_LABEL) as Role[];
 const ROLL_TYPES = Object.keys(ROLL_TYPE_LABEL) as RollType[];
 const GROUPS = Object.keys(GROUP_LABEL) as GroupBy[];
 const SORTS = Object.keys(SORT_LABEL) as SortBy[];
+const WINDOW_LABEL: Record<DropWindow, string> = { day: 'day', week: 'week', month: 'month' };
 
 type Panel = 'filters' | 'group' | 'activity' | 'settings';
 const PANELS: { id: Panel; label: string; icon: 'filter' | 'sort' | 'activity' | 'settings' }[] = [
@@ -116,17 +117,29 @@ export function RollsView({ items, syncedAt, activeClass, onSelect, onChanged, o
   const types = [...new Set(weapons.map((i) => i.type))].sort();
   const changed = JSON.stringify(encodeFilters(filters)) !== JSON.stringify(encodeFilters(defaultFilters()));
 
-  // Activity stream: new drops, remembered between visits. Runs once grades for this sync are in.
-  const [stream, setStream] = usePref<StreamState | null>('rollStream', null);
+  // Activity stream: new drops, dated by the server when it first saw them, so every device
+  // agrees and a fresh browser doesn't call old vault items new. Limited to a recent window.
+  const [dropWindow, setDropWindow] = usePref<DropWindow>('rollDropWindow', 'week');
+  const [recent, setRecent] = useState<RecentDrops>();
   useEffect(() => {
-    if (!data) return;
-    const { state, added } = updateStream(stream ?? undefined, weapons);
-    setStream(state);
-    if (settings.soundDrops && added.some((d) => meetsGrade(grades[d.instanceId]?.grade, settings.streamMin))) chime();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data]);
+    let live = true;
+    fetchDrops(DROP_WINDOW_DAYS[dropWindow] ?? 7).then((d) => live && setRecent(d), () => live && setRecent(undefined));
+    return () => { live = false; };
+  }, [syncedAt, dropWindow]);
   const byId = new Map(weapons.map((i) => [i.instanceId, i]));
-  const drops = (stream?.drops ?? []).filter((d) => meetsGrade(grades[d.instanceId]?.grade, settings.streamMin));
+  const windowDrops = (recent?.drops ?? []).filter((d) => byId.has(d.instanceId));
+  const drops = windowDrops.filter((d) => meetsGrade(grades[d.instanceId]?.grade, settings.streamMin));
+  // The chime is per device: it plays for drops this device hasn't heard yet. A device's first
+  // look only takes note, so opening the app somewhere new doesn't ring for the whole week.
+  const [dropsHeard, setDropsHeard] = usePref<string[] | null>('rollDropHeard', null);
+  useEffect(() => {
+    if (!data || !recent) return;
+    const ids = windowDrops.map((d) => d.instanceId);
+    const heard = new Set(dropsHeard ?? ids);
+    if (settings.soundDrops && drops.some((d) => !heard.has(d.instanceId))) chime();
+    setDropsHeard(ids);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, recent]);
 
   // Vendor offers, judged by the same filters (any location) and the stream's grade bar.
   const [vendors, setVendors] = useState<VendorOffers>();
@@ -258,12 +271,17 @@ export function RollsView({ items, syncedAt, activeClass, onSelect, onChanged, o
                   <span className="muted">Minimum grade</span>
                   <GradeSelect label="Minimum" value={settings.streamMin} onChange={(g) => set('streamMin', g)} />
                 </div>
+                <div className="activity__bar">
+                  <span className="muted">New drops from</span>
+                  <Select<DropWindow> ariaLabel="New drops from" triggerClassName="select__trigger rolls__select" value={dropWindow} onChange={setDropWindow}
+                    options={(Object.keys(WINDOW_LABEL) as DropWindow[]).map((w) => ({ value: w, label: `Last ${WINDOW_LABEL[w]}` }))} />
+                </div>
                 <section className="activity__section">
                   <h4><Icon name="drop" /> New drops <span className="vault__count">{drops.length}</span></h4>
-                  {!stream || stream.drops.length === 0
-                    ? <p className="muted activity__empty">New weapons show up here as they drop. Everything you own now is already counted.</p>
+                  {windowDrops.length === 0
+                    ? <p className="muted activity__empty">No new weapons in the last {WINDOW_LABEL[dropWindow]}.{recent?.startedAt && Date.parse(recent.startedAt) > Date.parse(recent.since) ? ` Drops are counted from ${new Date(recent.startedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} on.` : ''}</p>
                     : drops.length === 0
-                      ? <p className="muted activity__empty">{stream.drops.length} new {stream.drops.length === 1 ? 'weapon' : 'weapons'}, none at {settings.streamMin} or better.</p>
+                      ? <p className="muted activity__empty">{windowDrops.length} new {windowDrops.length === 1 ? 'weapon' : 'weapons'}, none at {settings.streamMin} or better.</p>
                       : <ul className="activity__list">
                           {drops.map((d) => {
                             const item = byId.get(d.instanceId);

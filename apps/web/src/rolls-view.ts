@@ -177,31 +177,5 @@ export const groupByType = (items: AppraisedItem[], grades: Record<string, Commu
 /** True when a grade is at or above the bar. */
 export const meetsGrade = (g: Grade | undefined, min: Grade) => !!g && GRADE_ORDER.indexOf(g) >= GRADE_ORDER.indexOf(min);
 
-export interface StreamEntry { instanceId: string; itemHash: number; name: string; at: string }
-/** What the activity stream remembers between visits. */
-export interface StreamState {
-  /** Every weapon instance seen so far; anything not in here is a new drop. */
-  seen: string[];
-  /** Newest first, capped. */
-  drops: StreamEntry[];
-}
-export const STREAM_CAP = 60;
-
-/**
- * Adds weapons that weren't there last time to the stream. The first run only takes stock,
- * so a fresh install doesn't call the whole vault "new". Ids that left (dismantled) are forgotten.
- */
-export function updateStream(prev: StreamState | undefined, items: AppraisedItem[], now = new Date()): { state: StreamState; added: StreamEntry[] } {
-  const ids = items.flatMap((i) => (i.instanceId ? [i.instanceId] : []));
-  if (!prev) return { state: { seen: ids, drops: [] }, added: [] };
-  const seen = new Set(prev.seen);
-  const added = items
-    .filter((i) => i.instanceId && !seen.has(i.instanceId))
-    .map((i) => ({ instanceId: i.instanceId!, itemHash: i.itemHash, name: i.name, at: now.toISOString() }));
-  const present = new Set(ids);
-  const drops = [...added, ...prev.drops.filter((d) => present.has(d.instanceId))].slice(0, STREAM_CAP);
-  return { state: { seen: ids, drops }, added };
-}
-
 /** "26%" style, with one decimal under 10%. */
 export const pct = (x: number) => `${x < 0.1 ? (x * 100).toFixed(1) : Math.round(x * 100)}%`;
