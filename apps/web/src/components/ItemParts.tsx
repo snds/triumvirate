@@ -19,11 +19,13 @@ function detailsOf(item: AppraisedItem): StatDetail[] {
 
 export function StatBars({ item, compact, stats: given }: { item: AppraisedItem; compact?: boolean; stats?: StatDetail[] }) {
   // `stats` overrides the item's own, e.g. the weapon's base stats on the All rolls tab.
-  const stats = given ?? detailsOf(item);
+  const all = given ?? detailsOf(item);
+  // Archetype armor (Armor 3.0) rolls only a few stats; rows at zero are noise. The total still counts every stat.
+  const stats = item.archetype && !given ? all.filter((s) => s.value !== 0) : all;
   if (stats.length === 0) return null;
   // Armor stats top out far lower than weapon stats.
   const max = item.itemType === WEAPON ? 100 : 45;
-  const total = item.itemType === WEAPON ? undefined : stats.reduce((sum, s) => sum + s.value, 0);
+  const total = item.itemType === WEAPON ? undefined : all.reduce((sum, s) => sum + s.value, 0);
   return (
     <dl className={`stats${compact ? ' stats--compact' : ''}`}>
       {stats.map((s) => (
