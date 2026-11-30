@@ -67,12 +67,22 @@ export interface ItemRow {
   gearTier?: number;
   /** Weapon perk columns, in socket order. */
   perks?: PerkOption[][];
+  /**
+   * A vendor weapon Bungie sent without its roll (reward-track items often come without sockets):
+   * read from the definition, so name, art, and type only. Its dialog shows the possible perks.
+   */
+  rollUnknown?: boolean;
   /** Armor stats (e.g. Health, Grenade) or weapon stats (e.g. Range, Stability), by name. */
   stats?: Record<string, number>;
   /** The same stats in game order, with the bonus from perks, mods, and masterwork. */
   statDetails?: StatDetail[];
   /** Weapon frame (e.g. "Rapid-Fire Frame"); on exotics, the exotic perk. Exotic armor: its exotic perk. */
   intrinsic?: PerkOption;
+  /**
+   * Armor 3.0 archetype (Grenadier, Powerhouse...): which two stats the piece rolls highest.
+   * `primary` and `secondary` name those stats, read from the archetype's description.
+   */
+  archetype?: { name: string; icon?: string; primary?: string; secondary?: string };
   /** Masterwork and weapon mod, in socket order. */
   mods?: PerkOption[];
   crafted?: boolean;
@@ -457,9 +467,19 @@ export function summarizeProfile(profile: DestinyProfileResponse, manifest: Mani
   };
 
   /** Armor: the intrinsic perk, which on exotic armor is its exotic perk (e.g. Nothing Manacles' Scatter Charge). */
-  const armorExtras = (instanceId: string): { intrinsic?: PerkOption; mods?: PerkOption[] } => {
-    const hash = sockets[instanceId]?.sockets?.find((s) => s.plugHash && manifest.extras?.[s.plugHash]?.plugCategory === 'intrinsics')?.plugHash;
-    return { intrinsic: hash ? plugInfo(hash, true) : undefined };
+  const armorExtras = (instanceId: string): { intrinsic?: PerkOption; mods?: PerkOption[]; archetype?: ItemRow['archetype'] } => {
+    const list = sockets[instanceId]?.sockets ?? [];
+    const plugIn = (category: string) => list.find((s) => s.plugHash && manifest.extras?.[s.plugHash]?.plugCategory === category)?.plugHash;
+    const hash = plugIn('intrinsics');
+    const arch = plugIn('armor_archetypes');
+    return { intrinsic: hash ? plugInfo(hash, true) : undefined, ...(arch ? { archetype: archetypeOf(arch) } : {}) };
+  };
+  /** "Primary Stat: Grenade\nSecondary Stat: Super" in the archetype's description names its two stats. */
+  const archetypeOf = (hash: number): ItemRow['archetype'] => {
+    const d = manifest.items[hash]?.displayProperties;
+    if (!d?.name) return undefined;
+    const stat = (which: string) => d.description?.match(new RegExp(`${which} Stat:\\s*([^\\n]+)`, 'i'))?.[1]?.trim() || undefined;
+    return { name: d.name, icon: bungieUrl(d.icon), primary: stat('Primary'), secondary: stat('Secondary') };
   };
 
   /** Crafted level and kill tracker count, from the objectives on plugged items. */
@@ -589,6 +609,7 @@ export function summarizeProfile(profile: DestinyProfileResponse, manifest: Mani
       ...(id && (def?.itemType === ARMOR || isWeapon) && manifest.extras ? { statDetails: statDetails(id, item.itemHash) } : {}),
       ...(extras?.intrinsic ? { intrinsic: extras.intrinsic } : {}),
       ...(extras?.mods ? { mods: extras.mods } : {}),
+      ...(extras && 'archetype' in extras && extras.archetype ? { archetype: extras.archetype } : {}),
       ...(crafted ? { crafted } : {}),
       ...(isWeapon && (item.state & STATE_DEEPSIGHT) !== 0 ? { deepsight: true } : {}),
       ...((item.state & STATE_MASTERWORK) !== 0 ? { masterworked: true } : {}),

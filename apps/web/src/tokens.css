@@ -377,6 +377,7 @@
   --tile-count-inset: 2px;
   /* Wide art (raid and activity cards) keeps its own ratio, capped so one tile can't run away. */
   --tile-wide-max-ratio: 3;
+  --archetype-icon: var(--size-24);
 
   /* Roll appraiser: popularity grades (F red → S green) and where a perk is favored. */
   /* All six grades sit on step 11 of their hue, so they share one lightness. */

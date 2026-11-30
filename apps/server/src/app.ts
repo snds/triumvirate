@@ -13,7 +13,7 @@ import {
   type ManifestTables, type Tokens, type WishList, buildDigest, digestFacts, digestNotice, type Digest,
   applyWatchCheck, bungieUrl, cleanWantedPerks, findWatchHits, forgetWatch, watchNotice, GRADES, type Grade, type WatchState,
   type SavedLoadout, type CleanupState, type WatchEntry,
-  vendorScreen, balancesFrom, bestInSlot,
+  vendorScreen, fillCategoryVars, balancesFrom, bestInSlot,
 } from '@triumvirate/core';
 import { bungieIsDown, TokenRejected } from '@triumvirate/core';
 import type { WishListCache } from './wishlist-cache.ts';
@@ -621,8 +621,9 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
     const [vendors, { Response: collections }] = await Promise.all([
       getVendors(http, { ...who, components: components as never, filter: 0 as never })
         .then(({ Response: all }) => withSubVendors(http, who, all, components)),
-      // Collectibles: which cosmetics and gear you already own.
-      getProfile(http, { membershipType: current.membershipType, destinyMembershipId: current.membershipId, components: [800] as never }),
+      // Collectibles: which cosmetics and gear you already own. StringVariables: the counts that
+      // category names refer to as {var:N} ("Vanguard Armory (3/5)").
+      getProfile(http, { membershipType: current.membershipType, destinyMembershipId: current.membershipId, components: [800, 1200] as never }),
     ]);
     const vendorHashes = Object.keys(vendors.vendors?.data ?? {}).map(Number);
     const vdefs = await defs.many<DestinyVendorDefinition>(http, mv, 'DestinyVendorDefinition', vendorHashes);
@@ -644,7 +645,8 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
     ]);
 
     // Rolled weapons and armor, read like inventory rows so they can be graded.
-    const rows = vendorWeapons([{ characterId, vendors }], manifest, (h) => vdefs.get(h)?.displayProperties.name || 'Vendor', { armor: true, dedupe: false });
+    // Weapons Bungie sent without a roll (reward tracks) still come through as previews.
+    const rows = vendorWeapons([{ characterId, vendors }], manifest, (h) => vdefs.get(h)?.displayProperties.name || 'Vendor', { armor: true, dedupe: false, previews: true });
     const list = await deps.wishList();
     const r = await community.rollup();
     const items: Record<string, AppraisedItem> = {};
@@ -654,7 +656,9 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
     const ownedArmor = view.items.filter((i) => i.itemType === 2 && i.instanceId);
     for (const row of rows) {
       const id = row.instanceId!;
-      if (row.itemType === 3 && row.perks) {
+      if (row.rollUnknown) {
+        items[id] = row;
+      } else if (row.itemType === 3 && row.perks) {
         items[id] = { ...row, appraisal: appraise(row.itemHash, new Set(row.perks.flat().map((p) => p.name)), list, manifest) };
         grades[id] = appraiseCommunity(manifest, communityFor(manifest, r?.weapons, row.itemHash), row.itemHash, row.perks);
       } else {
@@ -670,6 +674,10 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
       ...(collections.profileCollectibles?.data?.collectibles ?? {}),
       ...(collections.characterCollectibles?.data?.[characterId]?.collectibles ?? {}),
     };
+    const vars: Record<string, number> = {
+      ...(collections.profileStringVariables?.data?.integerValuesByHash ?? {}),
+      ...(collections.characterStringVariables?.data?.[characterId]?.integerValuesByHash ?? {}),
+    };
     const groups = vendorScreen({
       vendors, manifest,
       info: (h) => {
@@ -682,7 +690,7 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
           banner: bungieUrl(d.displayProperties.largeIcon) || undefined,
           groupHash: d.groups?.[0]?.vendorGroupHash,
           locations: (d.locations ?? []).map((l) => ddefs.get(l.destinationHash)?.displayProperties?.name || undefined),
-          categories: (d.displayCategories ?? []).map((x) => x.displayProperties?.name ?? ''),
+          categories: (d.displayCategories ?? []).map((x) => fillCategoryVars(x.displayProperties?.name ?? '', vars)),
           hiddenCategories: (d.displayCategories ?? []).flatMap((x, i) => (hiddenVendorCategory(x) ? [i] : [])),
           failures: d.failureStrings ?? [],
         };

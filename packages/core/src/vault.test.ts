@@ -191,6 +191,7 @@ test('armor: rolled stat plugs are the base, not a bonus; the exotic perk is rea
       22: { displayProperties: { name: '' } },
       23: { displayProperties: { name: 'Scatter Charge', description: 'You gain an additional Scatter Grenade charge.' }, itemTypeDisplayName: 'Intrinsic' },
       24: { displayProperties: { name: 'Grenade Tuning' } },
+      25: { displayProperties: { name: 'Grenadier', icon: '/g.png', description: 'Armor configured for Guardians who believe effectiveness is measured by blast radius.\n\nPrimary Stat: Grenade\nSecondary Stat: Super' } },
     },
     stats: { 1: { displayProperties: { name: 'Grenade' } }, 2: { displayProperties: { name: 'Class' } } },
     extras: {
@@ -198,13 +199,14 @@ test('armor: rolled stat plugs are the base, not a bonus; the exotic perk is rea
       22: { plugCategory: 'armor_stats', investment: [[2, 30]] },
       23: { plugCategory: 'intrinsics' },
       24: { plugCategory: 'core.gear_systems.armor_tiering.plugs.tuning.mods', investment: [[1, 5]] },
+      25: { plugCategory: 'armor_archetypes' },
     },
   } as unknown as ManifestTables;
   const p = {
     profileInventory: { data: { items: [{ itemHash: 20, bucketHash: VAULT_BUCKET, itemInstanceId: 'g', state: 0 }] } },
     itemComponents: {
       instances: { data: {} },
-      sockets: { data: { g: { sockets: [{ plugHash: 21 }, { plugHash: 22 }, { plugHash: 23 }, { plugHash: 24 }] } } },
+      sockets: { data: { g: { sockets: [{ plugHash: 21 }, { plugHash: 22 }, { plugHash: 23 }, { plugHash: 24 }, { plugHash: 25 }] } } },
       stats: { data: { g: { stats: { 1: { statHash: 1, value: 25 }, 2: { statHash: 2, value: 30 } } } } },
     },
   } as unknown as DestinyProfileResponse;
@@ -212,6 +214,7 @@ test('armor: rolled stat plugs are the base, not a bonus; the exotic perk is rea
   assert.deepEqual(gloves?.statDetails?.map((d) => [d.name, d.value, d.bonus]), [['Class', 30, 0], ['Grenade', 25, 5]]);
   assert.equal(gloves?.intrinsic?.name, 'Scatter Charge');
   assert.match(gloves?.intrinsic?.description ?? '', /additional Scatter Grenade/);
+  assert.deepEqual(gloves?.archetype, { name: 'Grenadier', icon: 'https://www.bungie.net/g.png', primary: 'Grenade', secondary: 'Super' });
 });
 
 test('reads the equipped subclass and its slotted parts', () => {

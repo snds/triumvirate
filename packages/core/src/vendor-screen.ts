@@ -329,3 +329,20 @@ export function balancesFrom(profile: {
   for (const [h, q] of Object.entries(lookup ?? {})) out.set(Number(h), q);
   return out;
 }
+
+/**
+ * Fills "{var:N}" in a vendor category name from the account's string variables (profile
+ * component 1200): "Vanguard Armory ({var:1}/{var:2})" → "Vanguard Armory (3/5)".
+ * A bracketed part with a value we don't have is dropped whole, so no raw token ever shows.
+ */
+export function fillCategoryVars(name: string, vars: Record<string, number>): string {
+  const VAR = /\{var:(\d+)\}/g;
+  if (!name.includes('{var:')) return name;
+  const fill = (s: string) => s.replace(VAR, (_, h: string) => (h in vars ? vars[h]!.toLocaleString('en-US') : '\u0000'));
+  let out = fill(name)
+    // "(…missing…)" or "[…missing…]" goes as a unit.
+    .replace(/\s*[([][^()[\]]*\u0000[^()[\]]*[)\]]/g, '')
+    .replace(/\u0000/g, '');
+  out = out.replace(/\s{2,}/g, ' ').replace(/\s+([:·,)])/g, '$1').trim();
+  return out || name.replace(VAR, '').trim();
+}

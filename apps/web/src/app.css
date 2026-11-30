@@ -520,6 +520,14 @@ button.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
 .hovercard__body > * { min-width: 0; }
 .hovercard__where { margin: 0; font-size: var(--font-size-12); color: var(--text-secondary); }
 .hovercard__hint { margin: 0; font-size: var(--font-size-11); color: var(--text-muted); }
+/* Armor 3.0 archetype: icon, name, then its two top stats, quieter. */
+.archetype { display: flex; align-items: center; gap: var(--space-1); margin: 0; font-size: var(--font-size-12); color: var(--text-primary); }
+.archetype__icon { width: var(--archetype-icon); height: var(--archetype-icon); }
+.archetype__stats { color: var(--text-secondary); }
+.archetype__stats::before { content: '· '; }
+/* A vendor sale with no roll from Bungie. */
+.roll-unknown { display: flex; align-items: flex-start; gap: var(--space-1); margin: 0; font-size: var(--font-size-12); color: var(--text-secondary); }
+.roll-unknown .icon { flex: none; font-size: var(--font-size-14); color: var(--text-muted); }
 
 /* Cleanup view */
 .cleanup { padding: var(--space-4) var(--page-gutter); max-width: 960px; }
