@@ -2598,6 +2598,9 @@ button, a, label, summary, select, [role='button'] { touch-action: manipulation;
 /* Can't be bought yet (rank, prerequisites): still shown, dimmed, with the reason on hover. */
 .sale.is-locked .sale__art .tile { opacity: var(--vendor-locked-opacity); }
 .sale__owned, .sale__lock, .sale__grade {
+  /* Above a hovered tile (z-index 2), which would otherwise paint over the badge; a locked tile is
+     translucent, so the badge showed through as a bare glyph. */
+  z-index: 3;
   position: absolute; display: grid; place-items: center;
   width: 18px; height: 18px; border-radius: var(--radius-circle);
   box-shadow: 0 0 0 2px var(--surface-panel);
