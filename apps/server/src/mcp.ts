@@ -11,6 +11,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 
 /** One tool, in the shape the chat's tool runner already uses. */
 export interface McpTool {
@@ -43,6 +44,13 @@ const allowedRedirect = (uri: string) => {
     return u.protocol === 'https:' && REDIRECT_HOSTS.some((h) => u.hostname === h || u.hostname.endsWith(`.${h}`));
   } catch { return false; }
 };
+
+/** Limits for the paths anyone on the internet can reach, so they can't fill the disk or memory. */
+const MAX_CLIENTS = 20;
+const MAX_REDIRECTS = 5;
+const MAX_REDIRECT_LENGTH = 512;
+const tooBig = bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json({ error: 'invalid_request', error_description: 'Request too large.' }, 413) });
+const rpcTooBig = bodyLimit({ maxSize: 1024 * 1024, onError: (c) => c.json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Request too large.' } }, 413) });
 
 const ACCESS_TTL = 60 * 60 * 1000; // 1 hour
 const REFRESH_TTL = 90 * 24 * 60 * 60 * 1000; // 90 days, like Bungie's
@@ -93,6 +101,8 @@ export function createMcp(deps: McpDeps) {
   }
 
   const app = new Hono();
+  app.use('/oauth/*', tooBig);
+  app.use('/mcp', rpcTooBig);
 
   app.get('/.well-known/oauth-protected-resource', (c) => c.json({ resource: `${origin(c)}/mcp`, authorization_servers: [origin(c)], bearer_methods_supported: ['header'] }));
   app.get('/.well-known/oauth-protected-resource/mcp', (c) => c.json({ resource: `${origin(c)}/mcp`, authorization_servers: [origin(c)], bearer_methods_supported: ['header'] }));
@@ -115,9 +125,17 @@ export function createMcp(deps: McpDeps) {
   app.post('/oauth/register', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as { client_name?: string; redirect_uris?: string[] };
     const uris = Array.isArray(body.redirect_uris) ? body.redirect_uris.filter((u) => typeof u === 'string') : [];
-    if (!uris.length || !uris.every(allowedRedirect)) return c.json({ error: 'invalid_redirect_uri', error_description: 'Only Claude can connect to this server.' }, 400);
+    if (!uris.length || uris.length > MAX_REDIRECTS || !uris.every((u) => u.length <= MAX_REDIRECT_LENGTH && allowedRedirect(u))) return c.json({ error: 'invalid_redirect_uri', error_description: 'Only Claude can connect to this server.' }, 400);
     const a = await load();
-    if (a.clients.length >= 20) a.clients = a.clients.slice(-19); // Claude re-registers now and then; keep it bounded
+    // Claude re-registers now and then, and anyone can call this, so keep the list bounded. Clients
+    // you've connected are kept; the oldest never-connected ones go first.
+    if (a.clients.length >= MAX_CLIENTS) {
+      const live = new Set(a.grants.filter((g) => g.refreshExpiresAt > now()).map((g) => g.clientId));
+      const idle = a.clients.filter((x) => !live.has(x.id));
+      const drop = new Set(idle.slice(0, a.clients.length - MAX_CLIENTS + 1).map((x) => x.id));
+      a.clients = a.clients.filter((x) => !drop.has(x.id));
+      if (a.clients.length >= MAX_CLIENTS) return c.json({ error: 'invalid_client_metadata', error_description: 'Too many connections. Disconnect one in Settings first.' }, 400);
+    }
     const client: Client = { id: token(), name: String(body.client_name ?? 'Claude').slice(0, 80), redirectUris: uris, createdAt: now() };
     a.clients.push(client);
     await save();
@@ -136,6 +154,9 @@ export function createMcp(deps: McpDeps) {
 
   // The consent page. Behind Cloudflare Access, so reaching it already proves it's you.
   app.get('/oauth/authorize', async (c) => {
+    // Another site must not frame this page and trick you into pressing Allow (clickjacking).
+    c.header('Content-Security-Policy', "frame-ancestors 'none'");
+    c.header('X-Frame-Options', 'DENY');
     const r = await authRequest((k) => c.req.query(k));
     if ('error' in r) return c.html(page('Can\'t connect', `<p>${esc(r.error!)}</p>`), 400);
     const hidden = ['client_id', 'redirect_uri', 'response_type', 'code_challenge', 'code_challenge_method', 'state']
