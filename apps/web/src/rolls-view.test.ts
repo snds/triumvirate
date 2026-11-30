@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AppraisedItem, CommunityAppraisal } from '@triumvirate/core';
-import { decodeFilters, defaultFilters, encodeFilters, followCharacter, groupByType, groupItems, locationKey, meetsGrade, passes, pct } from './rolls-view.ts';
+import { decodeFilters, defaultFilters, encodeFilters, followCharacter, groupByType, groupItems, locationKey, meetsGrade, passes, pct, startOnCharacter } from './rolls-view.ts';
 
 const gun = (o: Partial<AppraisedItem>): AppraisedItem => ({
   location: 'Vault', owner: 'vault', name: 'X', type: 'Hand Cannon', bucket: '', equipped: false, itemHash: 1,
@@ -98,4 +98,17 @@ test('groups by best activity in the game-mode order, with the role on each grou
   const grades = { 1: graded({ usedFor: 'pvp' }), 2: graded({ usedFor: 'pve-endgame' }) };
   const g = groupItems(items, grades, 'use');
   assert.deepEqual(g.map((x) => [x.type, x.role]), [['PvE endgame', 'pve-endgame'], ['PvP', 'pvp'], ['No clear pick', undefined]]);
+});
+
+test('startOnCharacter sets Location to the character you played last', () => {
+  const avail = ['Titan', 'Warlock', 'Vault'];
+  assert.deepEqual([...startOnCharacter(defaultFilters(), 'Titan', avail).locations], ['Titan']);
+  const vaultOnly = { ...defaultFilters(), locations: new Set(['Vault']) };
+  assert.deepEqual([...startOnCharacter(vaultOnly, 'Warlock', avail).locations], ['Warlock']);
+  // A saved choice that already includes the character is kept as is.
+  const withVault = { ...defaultFilters(), locations: new Set(['Titan', 'Vault']) };
+  assert.equal(startOnCharacter(withVault, 'Titan', avail), withVault);
+  // No weapons on that character (no box to clear), or no character known: left alone.
+  assert.equal(startOnCharacter(vaultOnly, 'Hunter', avail), vaultOnly);
+  assert.equal(startOnCharacter(vaultOnly, undefined, avail), vaultOnly);
 });

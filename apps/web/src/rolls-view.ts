@@ -102,6 +102,16 @@ export function followCharacter(f: RollFilters, from: string | undefined, to: st
   return { ...f, locations };
 }
 
+/**
+ * Start on the character you're playing: unless the location filter already includes that
+ * character, it's set to that character alone. Skipped when the character holds no weapons
+ * here, since the filter would show nothing and offer no box to clear.
+ */
+export function startOnCharacter(f: RollFilters, active: string | undefined, available: readonly string[]): RollFilters {
+  if (!active || !available.includes(active) || f.locations.has(active)) return f;
+  return { ...f, locations: new Set([active]) };
+}
+
 export type GroupBy = 'type' | 'slot' | 'element' | 'location' | 'grade' | 'use' | 'none';
 export type SortBy = 'grade' | 'name' | 'power' | 'newest';
 export const GROUP_LABEL: Record<GroupBy, string> = {
