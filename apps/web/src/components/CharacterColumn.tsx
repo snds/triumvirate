@@ -18,9 +18,11 @@ interface Props {
   /** Postmaster items, unfiltered, so the count is always the true one. */
   postmaster: AppraisedItem[];
   onSelect: (i: AppraisedItem) => void;
+  /** Duplicates only is on: sort copies of a weapon next to each other. */
+  copiesTogether?: boolean;
 }
 
-export function CharacterColumn({ character, items, postmaster, rank, onSelect }: Props) {
+export function CharacterColumn({ character, items, postmaster, rank, onSelect, copiesTogether = false }: Props) {
   const { recentMoves, allItems, collectPostmaster, select } = useInventory();
   const mine = useMemo(() => allItems.filter((i) => i.owner === character.id), [allItems, character.id]);
   const worn = useMemo(() => mine.filter((i) => i.equipped), [mine]);
@@ -30,7 +32,7 @@ export function CharacterColumn({ character, items, postmaster, rank, onSelect }
     setCollecting(true);
     try { await collectPostmaster(character.id); } finally { setCollecting(false); }
   };
-  const groups = groupBySlot(items, false, recentMoves);
+  const groups = groupBySlot(items, false, recentMoves, copiesTogether);
   // Lost items start being deleted when the postmaster is full; warn a few slots early.
   const drop = useDropZone(character.id);
   const pmLevel = postmaster.length >= POSTMASTER_CAPACITY ? 'full' : postmaster.length >= POSTMASTER_CAPACITY - 3 ? 'warn' : '';

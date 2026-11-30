@@ -123,7 +123,7 @@ export function SetBadges({ items }: { items: AppraisedItem[] }) {
   );
 }
 
-/** The vault header's materials count, which opens every material and consumable with its count, grouped. */
+/** The vault header's materials count (it sits with the currencies), which opens every material and consumable with its count, grouped. */
 export function MaterialsCard({ materials }: { materials: Material[] }) {
   if (!materials.length) return null;
   const groups = MATERIAL_GROUPS.map((g) => ({ g, list: materials.filter((m) => m.group === g) })).filter((x) => x.list.length);
@@ -131,9 +131,9 @@ export function MaterialsCard({ materials }: { materials: Material[] }) {
     <InfoCard
       label={`Materials and consumables: ${materials.length} kinds`}
       title="Materials and consumables"
-      triggerClassName="chip materials-chip"
+      triggerClassName="materials-trigger"
       width={560}
-      trigger={<><Icon name="inventory" /><span>{materials.length} materials</span></>}
+      trigger={<><Icon name="inventory" /><span>{fmt.format(materials.length)}</span><span className="materials-trigger__label">materials</span></>}
     >
       {groups.map(({ g, list }) => (
         <section key={g} className="materials__group">

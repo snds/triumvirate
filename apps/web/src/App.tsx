@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { collectPostmaster, equipItem, failKind, fetchDigest, fetchInventory, logout, moveItem, setLocked, type ActionResult, type FailKind, type Inventory } from './api.ts';
 import { SignInScreen, StatusScreen, type SignInReason } from './components/StatusScreen.tsx';
-import { matches, timeAgo, type Kind } from './inventory.ts';
+import { duplicateWeaponHashes, matches, timeAgo, type Kind } from './inventory.ts';
 import type { AppraisedItem } from '@triumvirate/core';
 import { checkEquip, checkMove, POSTMASTER_BUCKET } from '@triumvirate/core/browser';
 import { DragActionsContext, DragContext, useItemDrag } from './drag.ts';
@@ -118,6 +118,8 @@ export function App() {
   }, [syncedAt]);
   const [collapsed, setCollapsed] = usePref('charactersCollapsed', false);
   const [classOnly, setClassOnly] = usePref('vaultClassOnly', true);
+  // Not saved: a review mode you turn on to weed out rolls, so a reload brings the full inventory back.
+  const [dupesOnly, setDupesOnly] = useState(false);
   const [tileScale, setTileScale] = usePref('tileScale', 1);
   // Kept while the chat is collapsed, so it reopens at the same width.
   const [chatWidth, setChatWidth] = usePref<number>('chatWidth', CHAT_WIDTH.default);
@@ -433,9 +435,14 @@ export function App() {
   const dragging = drag.state;
   autoRef.current = { state, dragging: !!dragging, moving: moving.size };
 
+  // Counted over everything you own, so a search never hides the other copy.
+  const dupes = useMemo(() => (state.status === 'ready' ? duplicateWeaponHashes(state.inv.items) : new Set<number>()), [state]);
+  // Duplicates only narrows every column, characters and vault alike, so all copies show at once.
   const visible = useMemo(
-    () => (state.status === 'ready' ? state.inv.items.filter((i) => matches(i, query, kind)) : []),
-    [state, query, kind],
+    () => (state.status === 'ready'
+      ? state.inv.items.filter((i) => matches(i, query, kind) && (!dupesOnly || (i.itemType === 3 && dupes.has(i.itemHash))))
+      : []),
+    [state, query, kind, dupesOnly, dupes],
   );
 
   // The index.html loader covers the screen until the first load settles.
@@ -604,6 +611,7 @@ export function App() {
                   items={visible.filter((i) => i.owner === c.id && !isPostmaster(i))}
                   postmaster={inv.items.filter((i) => i.owner === c.id && isPostmaster(i))}
                   rank={inv.account?.guardian?.rank}
+                  copiesTogether={dupesOnly}
                   onSelect={setSelected}
                 />
             ))}
@@ -616,6 +624,9 @@ export function App() {
               className={activeClass?.className}
               classOnly={classOnly}
               onToggleClassOnly={() => setClassOnly((v) => !v)}
+              dupesOnly={dupesOnly}
+              dupeCount={dupes.size}
+              onToggleDupesOnly={() => setDupesOnly((v) => !v)}
               onSelect={setSelected}
             />}
           </div>}
