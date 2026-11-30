@@ -121,3 +121,82 @@ test('vendors screen needs a sign-in', async () => {
   const app = createApp({ apiKey: 'k', clientId: '1', clientSecret: 's' }, createStore(await mkdtemp(join(tmpdir(), 'tri-'))), { wishList: async () => new Map() });
   assert.equal((await app.request('/api/vendors')).status, 401);
 });
+
+test('rolls vendor panel: weapons on a sub-page the all-vendors call leaves out are fetched and graded', async () => {
+  const XUR = 2190858386, STRANGE = 3751514131, LINK = 950;
+  const dir = await mkdtemp(join(tmpdir(), 'tri-'));
+  const store = createStore(dir);
+  const far = Date.now() + 3_600_000;
+  await store.writeTokens({ accessToken: 'a', refreshToken: 'r', accessExpiresAt: far, refreshExpiresAt: far, bungieMembershipId: '1' });
+  const { calls, fake: base } = fakeBungie();
+  const fake = async (input: string | URL | Request) => {
+    const url = String(input instanceof Request ? input.url : input);
+    // The placeholder sale ("Strange Gear") is a typeless item in the lite table...
+    if (url.includes('/m/DestinyInventoryItemLiteDefinition')) {
+      const items = await (await base(input)).json();
+      return new Response(JSON.stringify({ ...items, [LINK]: { hash: LINK, itemType: 0, itemTypeDisplayName: '', displayProperties: { name: 'Strange Gear' } } }));
+    }
+    // ...whose full definition links to the sub-page.
+    if (url.includes(`/Manifest/DestinyInventoryItemDefinition/${LINK}/`)) { calls.push(url); return ok({ preview: { previewVendorHash: STRANGE } }); }
+    if (url.includes(`/Character/c1/Vendors/${STRANGE}/`)) {
+      calls.push(url);
+      return ok({
+        vendor: { data: { vendorHash: STRANGE, enabled: true } },
+        sales: { data: { 3: { vendorItemIndex: 3, itemHash: GUN, quantity: 1, costs: [] } } },
+        itemComponents: { sockets: { data: { 3: { sockets: [{ plugHash: PERK, isEnabled: true, isVisible: true }] } } } },
+      });
+    }
+    if (url.includes('/Character/c1/Vendors/')) {
+      calls.push(url);
+      return ok({ vendors: { data: { [XUR]: { vendorHash: XUR, enabled: true } } }, sales: { data: { [XUR]: { saleItems: { 0: { vendorItemIndex: 0, itemHash: LINK, quantity: 1, costs: [] } } } } } });
+    }
+    return base(input);
+  };
+  const real = globalThis.fetch;
+  globalThis.fetch = fake as typeof fetch;
+  try {
+    const app = createApp({ apiKey: 'k', clientId: '1', clientSecret: 's' }, store, { wishList: async () => new Map() });
+    assert.equal((await app.request('/api/inventory')).status, 200);
+    const res = await app.request('/api/community/vendors');
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.deepEqual(body.items.map((i: { name: string }) => i.name), ['Fatebringer']);
+    assert.equal(body.items[0].perks[0][0].name, 'Explosive Payload');
+    assert.ok(calls.some((u) => u.includes(`/Vendors/${STRANGE}/`)));
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test('rolls vendor panel: a vendor whose weapons came back without sockets is asked for on its own', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tri-'));
+  const store = createStore(dir);
+  const far = Date.now() + 3_600_000;
+  await store.writeTokens({ accessToken: 'a', refreshToken: 'r', accessExpiresAt: far, refreshExpiresAt: far, bungieMembershipId: '1' });
+  const { fake: base } = fakeBungie();
+  const fake = async (input: string | URL | Request) => {
+    const url = String(input instanceof Request ? input.url : input);
+    const r = await base(input);
+    if (!url.includes('/Character/c1/Vendors/')) return r;
+    const body = await r.json();
+    // The all-vendors call drops item components; the one-vendor call sends Banshee's.
+    if (url.includes(`/Vendors/${BANSHEE}/`)) return r;
+    return ok({ ...body.Response, itemComponents: {} });
+  };
+  const single = async (input: string | URL | Request) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (!url.includes(`/Character/c1/Vendors/${BANSHEE}/`)) return fake(input);
+    const all = (await (await base(String(url).replace(`/Vendors/${BANSHEE}/`, '/Vendors/'))).json()).Response;
+    return ok({ vendor: { data: all.vendors.data[BANSHEE] }, sales: { data: all.sales.data[BANSHEE].saleItems }, itemComponents: all.itemComponents[BANSHEE] });
+  };
+  const real = globalThis.fetch;
+  globalThis.fetch = single as typeof fetch;
+  try {
+    const app = createApp({ apiKey: 'k', clientId: '1', clientSecret: 's' }, store, { wishList: async () => new Map() });
+    assert.equal((await app.request('/api/inventory')).status, 200);
+    const body = await (await app.request('/api/community/vendors')).json();
+    assert.deepEqual(body.items.map((i: { name: string }) => i.name), ['Fatebringer']);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
