@@ -226,3 +226,74 @@ test('a scheduled run that fails before it gets going tries again 15 minutes lat
   assert.ok(logs.at(-1)!.startsWith('Next nightly crawl'));
   stop();
 });
+
+test('profiles kept during a crawl hold only what the samples need', async () => {
+  const { slimProfile } = await import('./community.ts');
+  const full = {
+    profile: { data: { characterIds: ['c1'], userInfo: { displayName: 'someone' } } },
+    characters: { data: { c1: { classType: 1, stats: { 1: 30 }, emblemPath: '/big.png', light: 2000 } } },
+    characterEquipment: { data: { c1: { items: [{ itemHash: GUN, itemInstanceId: 'i1', bucketHash: 9, state: 4, overrideStyleItemHash: 7 }] } } },
+    itemComponents: { sockets: { data: { i1: { sockets: [{ plugHash: 5, isEnabled: true, isVisible: true }, { isEnabled: false }] } } } },
+  };
+  assert.deepEqual(slimProfile(full as never), {
+    profile: { data: { characterIds: ['c1'] } },
+    characters: { data: { c1: { classType: 1, stats: { 1: 30 } } } },
+    characterEquipment: { data: { c1: { items: [{ itemHash: GUN, itemInstanceId: 'i1', bucketHash: 9 }] } } },
+    itemComponents: { sockets: { data: { i1: { sockets: [{ plugHash: 5 }, { plugHash: undefined }] } } } },
+  });
+  assert.equal(slimProfile(undefined), undefined);
+});
+
+test('a crawl stops at its time limit and keeps what it found', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'tri-community-'));
+  const { http, calls } = fakeBungie();
+  const logs: string[] = [];
+  let t = NOW.getTime();
+  // Every Bungie call takes an hour of (fake) time; the limit is 3 hours.
+  const slow = async <T>(c: HttpClientConfig): Promise<T> => { t += 3_600_000; return http<T>(c); };
+  const c = createCommunity({
+    dataDir, http: slow, manifest: async () => manifest, seed: async () => ({ membershipType: 3, membershipId: 'p1' }),
+    sleep: async () => {}, now: () => new Date(t), log: (m) => logs.push(m),
+  });
+  const status = await c.crawl({ ratePerSecond: 1000, maxMinutes: 180, maxAgeHours: 24 });
+  assert.equal(calls.length, 3);
+  assert.equal(status.running, false);
+  assert.equal(status.error, undefined);
+  assert.ok(logs.some((l) => l.includes('reached its time limit')), logs.join('\n'));
+});
+
+test('a long crawl saves samples and progress as it goes', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'tri-community-'));
+  const base = fakeBungie();
+  const file = (f: string) => readFile(join(dataDir, 'community', f), 'utf8').catch(() => '');
+  // 60 recent raids, each with p1 and p2. Look at the disk while the 51st report is being fetched.
+  let reports = 0;
+  let midRun: { samples: number; seen: string[] } | undefined;
+  const http = async <T>(c: HttpClientConfig): Promise<T> => {
+    if (c.url.includes('/Activities/')) {
+      const acts = Array.from({ length: 60 }, (_, i) => ({ period: '2026-11-24T21:00:00Z', activityDetails: { instanceId: `m${i + 1}` } }));
+      return { ErrorCode: 1, Response: { activities: acts } } as T;
+    }
+    const m = /PostGameCarnageReport\/(m\d+)/.exec(c.url);
+    if (m) {
+      if (++reports === 51) {
+        midRun = { samples: (await file('samples-2026-11.jsonl')).trim().split('\n').filter(Boolean).length, seen: JSON.parse((await file('state.json')) || '{"seen":[]}').seen };
+      }
+      const r = await base.http<{ Response: { activityDetails: { instanceId: string } } }>({ ...c, url: c.url.replace(m[1]!, 'm1') });
+      return { ...r, Response: { ...r.Response, activityDetails: { ...r.Response.activityDetails, instanceId: m[1]! } } } as T;
+    }
+    return base.http<T>(c);
+  };
+  const c = createCommunity({
+    dataDir, http, manifest: async () => manifest, seed: async () => ({ membershipType: 3, membershipId: 'p1' }),
+    sleep: async () => {}, now: () => NOW,
+  });
+  const status = await c.crawl({ ratePerSecond: 1000 });
+  assert.equal(status.error, undefined);
+  // Before the run ended, the first 50 matches were already on disk and remembered as seen.
+  assert.equal(midRun?.samples, 100);
+  assert.ok(midRun?.seen.includes('m50'));
+  // And nothing is written twice at the end.
+  const lines = (await file('samples-2026-11.jsonl')).trim().split('\n');
+  assert.equal(lines.length, status.samples);
+});
