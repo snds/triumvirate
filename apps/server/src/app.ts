@@ -9,7 +9,7 @@ import { equipItem, equipItems, equipLoadout, getDestinyEntityDefinition, getPro
 import Anthropic from '@anthropic-ai/sdk';
 import {
   applyEquip, applyLock, applyPlug, applyStep, applyPullStack, planCollectPostmaster, appraise, cleanLoadout, planEquip, summarizeGameLoadouts, type ActionStep, type EquipPlan, appraiseCommunity, communityFor, topWeapons, authorizeUrl, planMove, rollOptions, cleanupCandidates, armorKeeps, cleanBuilds, type PopularBuild, farmTargets, decideCleanup, openPicks, planPull, queuedItems, reconcileCleanup, clearedSince, type CleanupAction, type GradeLookup, createHttpClient, exchangeCode, loadManifest, loadRecordTables, recordsScreen, exoticGaps, markDeepsight, suggestBuilds, itemOrnaments, hiddenVendorCategory, type RecordTables, needsRefresh, seasonSummary, trackedProgressions, artifactBoard,
-  refreshTokens, buildSubclassIndex, withSubclassArt, cosmetics, thisWeek, weekHashes, weekModifierHashes, type EventCardDef, type ThisWeek, type WeekDefs, summarizeAccount, summarizeCharacters, summarizeProfile, vendorWeapons, placeholderSaleHashes, missingSubVendors, mergeVendorResponses, vendorsMissingRolls, type AppraisedItem, type VendorRow, type BungieConfig,
+  refreshTokens, markRecordSeasons, seasonOptions, buildSubclassIndex, withSubclassArt, cosmetics, thisWeek, weekHashes, weekModifierHashes, type EventCardDef, type ThisWeek, type WeekDefs, summarizeAccount, summarizeCharacters, summarizeProfile, vendorWeapons, placeholderSaleHashes, missingSubVendors, mergeVendorResponses, vendorsMissingRolls, type AppraisedItem, type VendorRow, type BungieConfig,
   type ManifestTables, type Tokens, type WishList, buildDigest, digestFacts, digestNotice, type Digest,
   applyWatchCheck, bungieUrl, cleanWantedPerks, findWatchHits, forgetWatch, watchNotice, GRADES, type Grade, type WatchState,
   type SavedLoadout, type CleanupState, type WatchEntry,
@@ -760,6 +760,7 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
       tracked: pinned,
     });
     markDeepsight(screen.patterns, view.items);
+    markRecordSeasons(screen, manifest);
     const collectibles = {
       ...(p.profileCollectibles?.data?.collectibles ?? {}),
       ...(characterId ? p.characterCollectibles?.data?.[characterId]?.collectibles ?? {} : {}),
@@ -767,6 +768,7 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
     return c.json({
       pinned,
       exotics: exoticGaps(manifest, collectibles),
+      seasons: seasonOptions(manifest),
       characterId,
       characters: chars.map((x) => ({ id: x.id, className: x.className })),
       fetchedAt: new Date(hit.at).toISOString(),

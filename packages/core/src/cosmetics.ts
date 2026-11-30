@@ -1,6 +1,7 @@
 // The Cosmetics tab in Records: Ghost shells, ships, sparrows, and shaders from your collections,
 // owned or missing. Pure: the server hands in the manifest and the collectible states.
 import type { ManifestTables } from './manifest.ts';
+import { itemSeasonOf } from './item-season.ts';
 
 export type CosmeticKind = 'ghost' | 'ship' | 'sparrow' | 'shader';
 export const COSMETIC_KINDS: CosmeticKind[] = ['ghost', 'ship', 'sparrow', 'shader'];
@@ -17,6 +18,8 @@ export interface Cosmetic {
   render?: string;
   tier?: string;
   owned: boolean;
+  /** Season number it came out in; absent means General. */
+  season?: number;
   /** "Eververse", "Complete the Vow of the Disciple raid"… */
   source?: string;
 }
@@ -37,11 +40,12 @@ const kindOf = (itemType?: number, subType?: number): CosmeticKind | undefined =
  * then by name, so the grid opens on the good stuff.
  */
 export function cosmetics(
-  manifest: Pick<ManifestTables, 'items'> & Partial<Pick<ManifestTables, 'extras' | 'sources'>>,
+  manifest: Pick<ManifestTables, 'items'> & Partial<Pick<ManifestTables, 'extras' | 'sources' | 'season'>>,
   collectibles: Record<string, { state: number }>,
 ): Cosmetic[] {
   const seen = new Set<number>();
   const out: Cosmetic[] = [];
+  const seasonOf = itemSeasonOf(manifest);
   for (const [key, d] of Object.entries(manifest.items)) {
     const kind = kindOf(d.itemType, d.itemSubType);
     const ch = d.collectibleHash;
@@ -58,6 +62,7 @@ export function cosmetics(
       ...(manifest.extras?.[hash]?.screenshot ? { render: url(manifest.extras[hash]!.screenshot) } : {}),
       ...(d.inventory?.tierTypeName ? { tier: d.inventory.tierTypeName } : {}),
       owned: !(c.state & NOT_ACQUIRED),
+      ...(seasonOf(hash) ? { season: seasonOf(hash) } : {}),
       ...(manifest.sources?.[hash] ? { source: manifest.sources[hash] } : {}),
     });
   }

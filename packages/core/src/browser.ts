@@ -28,3 +28,4 @@ export type { ArmorSet } from './manifest.ts';
 export type * from './this-week.ts';
 export type { ActivityMode } from './manifest.ts';
 export * from './cosmetics.ts'; // pure logic; manifest import is type-only
+export * from './item-season.ts'; // pure logic; imports are type-only

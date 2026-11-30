@@ -18,6 +18,7 @@ Reach for one of these before hand-building a control. If none fits, add a primi
 | [Tabs](Tabs.tsx) | A row that swaps a region of content (item dialog, Records sections, Rolls options, Settings sections). | Tabs › TabList › Tab, TabPanel |
 | [Segmented](Segmented.tsx) | Pick exactly one value from a few (item kind, character pickers, grade floor, class). | ToggleButtonGroup (radio semantics) |
 | [Select](Select.tsx) | Pick one from a longer list (exotic, armor set, stat ranks, day, grade). | Select › Popover › ListBox |
+| [ComboBox](ComboBox.tsx) | Pick one from a list long enough to type into (Records' season). | ComboBox › Input + Popover › ListBox |
 | [Switch](Switch.tsx) | A setting that turns on or off right away. | Switch |
 
 ## Tabs or Segmented?

@@ -1,4 +1,4 @@
-import type { AccountSummary, AppraisedItem, ArmorKeep, ArmorSet, PopularBuild, CharacterRow, CleanupCandidate, ClearedItem, CommunityAppraisal, FarmTarget, SeasonSummary, Digest, GameLoadout, Grade, LoadoutStyles, RecordsScreen, ExoticGap, RollOptions, SavedLoadout, VendorGroupView, WatchEntry, WatchHit, WeaponOrnaments, BuildSuggestion, ThisWeek, ActivityMode, Cosmetic } from '@triumvirate/core';
+import type { AccountSummary, AppraisedItem, ArmorKeep, ArmorSet, PopularBuild, CharacterRow, CleanupCandidate, ClearedItem, CommunityAppraisal, FarmTarget, SeasonSummary, Digest, GameLoadout, Grade, LoadoutStyles, RecordsScreen, ExoticGap, RollOptions, SavedLoadout, VendorGroupView, WatchEntry, WatchHit, WeaponOrnaments, BuildSuggestion, ThisWeek, ActivityMode, Cosmetic, SeasonOption } from '@triumvirate/core';
 
 export interface Inventory {
   signedIn: true;
@@ -474,6 +474,8 @@ export type RecordsResponse = RecordsScreen & {
   pinned: number[];
   /** Exotics in your collections you haven't picked up. Optional so an older server still renders. */
   exotics?: ExoticGap[];
+  /** Seasons to filter by, newest first. Optional so an older server still renders. */
+  seasons?: SeasonOption[];
 };
 /** Titles, triumphs, tracked, and nearly done for one character; `refresh` asks Bungie again. */
 /** The Cosmetics tab: ghosts, ships, sparrows, and shaders from collections, owned or not. */

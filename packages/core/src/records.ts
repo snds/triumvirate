@@ -1,6 +1,7 @@
 // Records: titles (seals), the triumph tree, tracked triumphs, and the ones nearly done.
 // Pure logic. The server feeds it trimmed record and presentation node definitions (see
 // slimRecordTables) and the profile's Records (900) and PresentationNodes (700) components.
+import { itemSeasonOf } from './item-season.ts';
 import type { DestinyObjectiveProgress, DestinyPresentationNodeComponent, DestinyRecordComponent } from 'bungie-api-ts/destiny2';
 import type { ManifestTables } from './manifest.ts';
 
@@ -134,6 +135,8 @@ export interface RecordView {
   path?: string[];
   /** Weapon patterns: Deepsight copies you hold that still have a pattern to extract. */
   deepsight?: number;
+  /** Season number it belongs to (see markRecordSeasons); absent means General. */
+  season?: number;
 }
 
 export interface NodeView {
@@ -417,6 +420,8 @@ export interface ExoticGap {
   itemType: number;
   /** 0 Titan, 1 Hunter, 2 Warlock, 3 any. */
   classType: number;
+  /** Season number it came out in; absent means General. */
+  season?: number;
   /** Where it comes from ("Exotic engrams", "Complete the Vow of the Disciple raid"). */
   source?: string;
 }
@@ -429,11 +434,12 @@ const COLLECTIBLE = { NotAcquired: 1, Invisible: 4 } as const;
  * hides from collections (retired, not yet released) are left out, and each collectible counts once.
  */
 export function exoticGaps(
-  manifest: Pick<ManifestTables, 'items' | 'sources'>,
+  manifest: Pick<ManifestTables, 'items' | 'sources'> & Partial<Pick<ManifestTables, 'extras' | 'season'>>,
   collectibles: Record<string, { state: number }>,
 ): ExoticGap[] {
   const seen = new Set<number>();
   const out: ExoticGap[] = [];
+  const seasonOf = itemSeasonOf(manifest);
   for (const [key, def] of Object.entries(manifest.items)) {
     const hash = Number(key);
     const ch = def.collectibleHash;
@@ -447,6 +453,7 @@ export function exoticGaps(
       ...(def.displayProperties.icon ? { icon: `https://www.bungie.net${def.displayProperties.icon}` } : {}),
       ...(def.itemTypeDisplayName ? { type: def.itemTypeDisplayName } : {}),
       itemType: def.itemType, classType: def.classType ?? 3,
+      ...(seasonOf(hash) ? { season: seasonOf(hash) } : {}),
       ...(manifest.sources?.[hash] ? { source: manifest.sources[hash] } : {}),
     });
   }
