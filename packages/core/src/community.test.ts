@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyMode, extractSamples, rollup, type Sample } from './community.ts';
+import { classifyMode, extractSamples, rollup, topWeapons, type CommunityRollup, type Sample } from './community.ts';
 import type { ManifestTables } from './manifest.ts';
 
 const PERKS = 4241085061;
@@ -207,4 +207,30 @@ test('communityFor pools reissued versions of a weapon by name, lining perks up 
   assert.equal(a.copies, 6);
   // A weapon with one version gets its own entry back untouched.
   assert.equal(communityFor(m, r.weapons, OTHER), undefined);
+});
+
+test('topWeapons pools versions of a weapon by name and ranks by copies in that activity', () => {
+  const m = {
+    items: {
+      1: { displayProperties: { name: 'Fatebringer' }, itemType: 3, itemTypeDisplayName: 'Hand Cannon', inventory: { tierTypeName: 'Legendary' } },
+      2: { displayProperties: { name: 'Fatebringer (Timelost)' }, itemType: 3, itemTypeDisplayName: 'Hand Cannon', inventory: { tierTypeName: 'Legendary' } },
+      3: { displayProperties: { name: 'Gjallarhorn' }, itemType: 3, itemTypeDisplayName: 'Rocket Launcher', inventory: { tierTypeName: 'Exotic' } },
+      7: { displayProperties: { name: 'Explosive Payload' } },
+      8: { displayProperties: { name: 'Firefly' } },
+    },
+  } as unknown as ManifestTables;
+  const role = (r: string, copies: number, share: number, combos: { hashes: [number, number]; copies: number; share: number }[] = []) =>
+    ({ role: r, copies, kills: 0, shareOfRole: share, columns: [], combos, masterworks: [], mods: [], statLean: [] });
+  const rollup = {
+    builtAt: 'now', samples: 100,
+    weapons: {
+      1: { itemHash: 1, roles: [role('pve-endgame', 4, 0.04, [{ hashes: [7, 8], copies: 3, share: 0.75 }])] },
+      2: { itemHash: 2, roles: [role('pve-endgame', 3, 0.03)] },
+      3: { itemHash: 3, roles: [role('pve-endgame', 5, 0.05), role('pvp', 9, 0.1)] },
+    },
+  } as unknown as CommunityRollup;
+  const top = topWeapons(m, rollup, 'pve-endgame');
+  assert.deepEqual(top.map((w) => [w.name, w.copies, w.share]), [['Fatebringer', 7, 0.07], ['Gjallarhorn', 5, 0.05]]);
+  assert.deepEqual(top[0]?.traits, ['Explosive Payload', 'Firefly']);
+  assert.deepEqual(topWeapons(m, undefined, 'pvp'), []);
 });

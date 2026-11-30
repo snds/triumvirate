@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTools, enrichBuilds, type AgentContext } from './agent.ts';
+import { buildTools, enrichBuilds, serverToolStatus, type AgentContext } from './agent.ts';
 
 const ctx: AgentContext = {
   displayName: 'Guardian',
@@ -8,7 +8,8 @@ const ctx: AgentContext = {
   items: [
     { location: 'Vault', owner: 'vault', name: 'Sunshot', type: 'Hand Cannon', bucket: 'Energy Weapons', equipped: false,
       itemHash: 1, instanceId: 'a', tier: 'Exotic', itemType: 3, classType: 3, locked: false, damage: 'Solar',
-      perks: [[{ name: 'Sun Blast', active: true }]], appraisal: { verdict: 'unrated', pve: false, pvp: false, rollCount: 0 } },
+      intrinsic: { name: 'Sunburn', active: true, description: 'Kills cause explosions.' },
+      perks: [[{ name: 'Sun Blast', active: true, description: 'Explodes.' }]], appraisal: { verdict: 'unrated', pve: false, pvp: false, rollCount: 0 } },
     { location: 'Vault', owner: 'vault', name: 'Fatebringer', type: 'Hand Cannon', bucket: 'Kinetic Weapons', equipped: false,
       itemHash: 2, instanceId: 'b', tier: 'Legendary', itemType: 3, classType: 3, locked: false, damage: 'Kinetic',
       appraisal: { verdict: 'god', pve: true, pvp: false, rollCount: 9 } },
@@ -60,4 +61,44 @@ test('enrichBuilds adds subclass icons and drops items the player does not own',
 test('subclass_options explains when data is missing', async () => {
   const r = await run('subclass_options', { class: 'Warlock', element: 'Void' });
   assert.match(r.error, /loading/);
+});
+
+test('get_item names the exotic perk and what slotted perks do', async () => {
+  const item = await run('get_item', { id: 'a' });
+  assert.deepEqual(item.exoticPerk, { name: 'Sunburn', does: 'Kills cause explosions.' });
+  assert.deepEqual(item.slottedPerks, [{ name: 'Sun Blast', does: 'Explodes.' }]);
+});
+
+test('community tools read the crawl, mark owned gear, and say when there is no data', async () => {
+  const c: AgentContext = {
+    ...ctx,
+    items: [...ctx.items, { location: 'Vault', owner: 'vault', name: 'Nothing Manacles', type: 'Gauntlets', bucket: 'Gauntlets', equipped: false,
+      itemHash: 3, instanceId: 'n', tier: 'Exotic', itemType: 2, classType: 2, locked: false }],
+    community: {
+      builds: async () => ({ builtAt: 'now', samples: 50, usage: [
+        { classType: 2, activity: 'endgame', exotic: 3, name: 'Nothing Manacles', players: 9, share: 0.123, stats: ['Grenade', 'Weapons', 'Health'], subclass: 'Voidwalker' },
+        { classType: 1, activity: 'endgame', exotic: 4, name: 'Star-Eater Scales', players: 20, share: 0.3, stats: ['Super'] },
+      ] }),
+      weapons: async () => ({ builtAt: 'now', samples: 50, weapons: [
+        { itemHash: 2, name: 'Fatebringer', type: 'Hand Cannon', tier: 'Legendary', copies: 7, share: 0.07 },
+      ] }),
+    },
+  };
+  const t = Object.fromEntries(buildTools(() => c).map((x) => [x.name, x]));
+  const call = async (name: string, input: object) => JSON.parse(String(await (t[name]!.run as (i: object) => Promise<unknown>)(input)));
+  const b = await call('community_builds', { class: 'Warlock' });
+  assert.deepEqual(b.builds, [{ exotic: 'Nothing Manacles', activity: 'endgame', players: 9, sharePct: 12.3, subclass: 'Voidwalker', topStats: ['Grenade', 'Weapons', 'Health'], owned: 'n' }]);
+  const w = await call('community_weapons', { activity: 'pve-endgame' });
+  assert.equal(w.weapons[0].sharePct, 7);
+  assert.deepEqual(w.weapons[0].yours.map((i: { id: string }) => i.id), ['b']);
+  // No crawl: a clear message pointing at the web.
+  const none = await run('community_builds', { class: 'Warlock' });
+  assert.match(none.error, /Search the web/);
+});
+
+test('server tool status names the search or the site', () => {
+  assert.equal(serverToolStatus({ name: 'web_search', json: '{"query":"wavesplitter build"}' }), 'Searching the web for "wavesplitter build"');
+  assert.equal(serverToolStatus({ name: 'web_fetch', json: '{"url":"https://www.light.gg/db/items/1"}' }), 'Reading light.gg');
+  assert.equal(serverToolStatus({ name: 'web_search', json: '{"que' }), 'Searching the web');
+  assert.equal(serverToolStatus({ name: 'code_execution', json: '{}' }), 'Sorting through search results');
 });
