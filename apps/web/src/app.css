@@ -585,12 +585,14 @@ button.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
 @media (min-width: 1280px) {
   .app--chat .dialog-scrim { padding-right: calc(min(var(--agent-width), 40vw) + 2 * var(--space-4)); }
 }
-.agent__header { display: flex; justify-content: space-between; align-items: center; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border-subtle); }
-.agent__log { overflow-y: auto; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.agent__header { display: flex; justify-content: space-between; align-items: center; padding: var(--space-3) var(--agent-inset); border-bottom: 1px solid var(--border-subtle); }
+.agent__back { margin-left: calc(-1 * var(--agent-back-pull)); }
+.agent__log { overflow-y: auto; padding: var(--agent-inset); display: flex; flex-direction: column; gap: var(--space-2); }
 .agent__starters { display: grid; gap: var(--space-2); }
 .agent__starters .button { text-align: left; }
-.agent__form { display: flex; gap: var(--space-2); padding: var(--space-3); border-top: 1px solid var(--border-subtle); }
-.agent__form .search { flex: 1; }
+.agent__form { display: flex; gap: var(--space-2); padding: var(--space-3) var(--agent-inset); border-top: 1px solid var(--border-subtle); }
+/* The field takes every pixel beside Send at any panel width; the shared .search cap is for toolbars. */
+.agent__form .search { flex: 1; min-width: 0; max-width: none; }
 .bubble { padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); white-space: pre-wrap; max-width: 92%; }
 .bubble--user { align-self: flex-end; background: var(--surface-hover); }
 
@@ -803,7 +805,9 @@ body.is-dragging-item .tile { pointer-events: none; }
 .agent__title { flex: 1; }
 .agent__header { gap: var(--space-2); }
 .agent__tools { display: flex; gap: var(--space-1); }
-.agent__history { overflow-y: auto; padding: var(--space-2); min-height: 0; }
+/* Rows keep their own --space-3 padding for the hover fill, so the list sits that much outside the inset and the text lands on it. */
+.agent__history { overflow-y: auto; padding: var(--space-2) calc(var(--agent-inset) - var(--space-3)); min-height: 0; }
+.agent__empty { margin: 0; padding: var(--space-2) var(--space-3); }
 .agent__log[hidden] { display: none; }
 .chat-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-0-5); }
 .chat-list__item { display: flex; align-items: center; gap: var(--space-1); border-radius: var(--radius-sm); }
@@ -1517,8 +1521,8 @@ button, a, label, summary, select, [role='button'] { touch-action: manipulation;
     transform-origin: bottom center;
   }
   .agent__resize { display: none; }
-  .agent__header { padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); }
-  .agent__form { padding: var(--space-2) var(--space-3) calc(var(--space-2) + var(--safe-bottom)); }
+  .agent__header { padding: var(--space-2) var(--space-2) var(--space-2) var(--agent-inset); }
+  .agent__form { padding: var(--space-2) var(--agent-inset) calc(var(--space-2) + var(--safe-bottom)); }
   .md { font-size: var(--font-size-14); }
 
   /* Rolls: the options rail becomes a bottom sheet opened from a toolbar. */
