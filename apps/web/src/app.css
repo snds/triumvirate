@@ -2375,15 +2375,13 @@ button, a, label, summary, select, [role='button'] { touch-action: manipulation;
 .postmaster__engrams { margin-left: auto; }
 /* Ten cells that share the column's width, never wider than --engram-size, so the row never wraps. */
 .engrams { display: grid; grid-template-columns: repeat(10, minmax(0, var(--engram-size))); gap: 3px; margin-bottom: var(--space-2); }
-.engram {
-  width: 100%; aspect-ratio: 1; padding: 0; border: 0; background: none; cursor: pointer;
-  /* A hexagon, the engram's silhouette seen face on. */
-  clip-path: polygon(50% 0, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%);
-}
-.engram img { width: 100%; height: 100%; display: block; }
-.engram--empty { cursor: default; background: var(--engram-empty); position: relative; }
-/* Inner cut leaves a 1.5px outline. */
-.engram--empty::after { content: ''; position: absolute; inset: 1.5px; background: var(--surface-panel); clip-path: inherit; }
+.engram { position: relative; width: 100%; aspect-ratio: 1; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.engram img { position: relative; width: 100%; height: 100%; display: block; }
+.engram--empty { cursor: default; }
+.engram-empty { display: block; width: 100%; height: 100%; opacity: var(--engram-empty-opacity); }
+.engram-empty__face { fill: var(--engram-empty-face); opacity: var(--engram-empty-face-opacity); }
+.engram-empty__facets { fill: var(--engram-empty-facets); }
+.engram-empty__edge { fill: var(--engram-empty-edge); }
 .postmaster__collect { margin-top: var(--space-2); }
 .postmaster__badge {
   min-width: 18px; height: 18px; padding: 0 var(--space-1); border-radius: var(--radius-md); background: var(--accent); color: var(--on-accent);
@@ -2955,3 +2953,56 @@ li.title-card { cursor: default; }
 .cosmetic-detail__state { display: flex; align-items: center; gap: var(--space-1); margin: 0; font-size: var(--font-size-13); color: var(--text-secondary); }
 .cosmetic-detail__state.is-owned { color: var(--success); }
 .cosmetic-detail__source { margin: 0; font-size: var(--font-size-13); color: var(--text-secondary); line-height: 1.45; }
+
+/* ── Engrams ───────────────────────────────────────────────
+   Engram art is drawn on a transparent square, so engram tiles drop the square border, fill, and
+   shadows. Two vector outlines (Engram.tsx) take over: one under the art (backplate and state ring),
+   one over it (the tier border). Every state draws on the outline, not the box. */
+.tile--engram {
+  --engram-clip: polygon(31.73% 8.28%, 67.73% 8.28%, 75.65% 13.06%, 94.2% 44.94%, 94.2% 57.28%, 76.76% 86.36%, 67.73% 91.72%, 31.73% 91.72%, 22.71% 86.38%, 5.27% 56.73%, 5.27% 45.48%, 23% 13.34%);
+  /* State rings: the gap between border and ring, and the ring itself. None at rest. */
+  --engram-gap: 0px;
+  --engram-ring: 0px;
+  --engram-ring-color: transparent;
+  --engram-edge: var(--tile-tier);
+  border-color: transparent;
+  border-radius: 0;
+  background: none;
+  overflow: visible;
+}
+.tile--engram.is-faceted { --engram-clip: polygon(20.83% 6.25%, 79.17% 6.25%, 100% 55.21%, 76.04% 93.75%, 23.96% 93.75%, 0% 55.21%); }
+.tile--engram.is-masterworked { --engram-edge: var(--masterwork); }
+.engram-shape { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.engram-shape--edge { z-index: 1; }
+.engram-shape polygon { vector-effect: non-scaling-stroke; fill: none; }
+.engram-shape .engram-shape__fill { fill: var(--engram-backplate); }
+.engram-shape__edge { stroke: var(--engram-edge); stroke-width: var(--tile-border-width); }
+/* Centered strokes: half the width lands outside the outline, so these widths put the ring's inner
+   edge at border + gap and its outer edge at border + gap + ring. Round joins keep the offset even at the points. */
+.engram-shape .engram-shape__cut { fill: black; stroke: black; stroke-linejoin: round; stroke-width: calc(var(--tile-border-width) + 2 * var(--engram-gap)); }
+.engram-shape__ring { stroke: var(--engram-ring-color); stroke-linejoin: round; stroke-width: calc(var(--tile-border-width) + 2 * (var(--engram-gap) + var(--engram-ring))); }
+/* Square overlays follow the outline too. */
+.tile--engram .tile__moving, .tile--engram .tile__holofoil, .tile--engram .tile__watermark { clip-path: var(--engram-clip); }
+
+/* Rest, hover, focus, picked, moving, just moved, dragging: no square shadows; the shadow is cast by the shape. */
+.tile.tile--engram, .item-header__art.tile--engram { box-shadow: none; }
+.tile.tile--engram { transition: transform var(--motion-fast) var(--motion-move), filter var(--motion-fast) var(--motion-move); }
+@media (hover: hover) {
+  .tile.tile--engram:hover { filter: drop-shadow(calc(var(--mx, 0) * -3px) calc(4px + var(--my, 0) * -3px) 7px rgb(0 0 0 / 0.55)); }
+}
+.tile--engram:focus-visible { outline: none; --engram-gap: var(--engram-focus-gap); --engram-ring: var(--engram-focus-ring); --engram-ring-color: var(--accent); }
+.tile--engram.is-picked { --engram-gap: var(--engram-focus-gap); --engram-ring: var(--engram-focus-ring); --engram-ring-color: var(--tile-picked-ring); }
+.drag-ghost.tile--engram { filter: drop-shadow(0 12px 14px rgb(0 0 0 / 0.55)); }
+/* Just moved: the same gold ring and glow as other tiles, on the outline. */
+[data-just-moved].tile--engram { animation: engram-just-moved 2.4s ease-out; --engram-ring: var(--engram-moved-ring); --engram-ring-color: var(--accent); }
+[data-just-moved].tile--engram .engram-shape__ring { animation: engram-ring-fade 2.4s ease-out forwards; }
+@keyframes engram-just-moved {
+  0%, 40% { filter: drop-shadow(0 0 9px color-mix(in srgb, var(--accent) 60%, transparent)); }
+  100% { filter: drop-shadow(0 0 0 transparent); }
+}
+@keyframes engram-ring-fade { 0%, 40% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  [data-just-moved].tile--engram, [data-just-moved].tile--engram .engram-shape__ring { animation-duration: 4s; }
+}
+/* The item header's art box: same treatment, border drawn on the outline. */
+.item-header__art.tile--engram { border-color: transparent; border-radius: 0; overflow: visible; }

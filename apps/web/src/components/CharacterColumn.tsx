@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { EmptyEngram, EngramBack, EngramEdge, useEngramShape } from './Engram.tsx';
 import { ENGRAM_BUCKET, ENGRAM_CAPACITY, POSTMASTER_CAPACITY, type AppraisedItem, type CharacterRow } from '@triumvirate/core/browser';
 import { PowerBreakdown, SetBadges } from './CharacterCards.tsx';
 import { groupBySlot, rowOf } from '../inventory.ts';
@@ -90,15 +91,13 @@ export function CharacterColumn({ character, items, postmaster, rank, onSelect }
           {pmLevel === 'warn' && <span className="postmaster__note">Almost full</span>}
           <span className="postmaster__engrams">Engrams <span className="vault__count">{engrams.length}/{ENGRAM_CAPACITY}</span></span>
         </h3>
-        {/* Engram slots: filled ones show the engram, empty ones an outline. A full row sends new drops to the postmaster. */}
+        {/* Engram slots: filled ones show the engram, empty ones Sean's empty-engram drawing. A full row sends new drops to the postmaster. */}
         <div className="engrams" role="list" aria-label={`Engrams ${engrams.length} of ${ENGRAM_CAPACITY}`}>
           {Array.from({ length: Math.max(ENGRAM_CAPACITY, engrams.length) }, (_, n) => {
             const e = engrams[n];
             return e ? (
-              <button key={e.instanceId ?? n} type="button" role="listitem" className="engram" title={e.name} aria-label={e.name} onClick={() => select(e)}>
-                {e.icon && <img src={e.icon} alt="" />}
-              </button>
-            ) : <span key={`empty-${n}`} role="listitem" className="engram engram--empty" aria-label="Empty engram slot" />;
+              <EngramSlot key={e.instanceId ?? n} item={e} onSelect={select} />
+            ) : <span key={`empty-${n}`} role="listitem" className="engram engram--empty" aria-label="Empty engram slot"><EmptyEngram /></span>;
           })}
         </div>
         {postmaster.length > 0 && (
@@ -118,3 +117,18 @@ export function CharacterColumn({ character, items, postmaster, rank, onSelect }
   );
 }
 
+
+/** A filled engram slot: the engram with its tier border on the engram's own outline. */
+function EngramSlot({ item, onSelect }: { item: AppraisedItem; onSelect: (i: AppraisedItem) => void }) {
+  const [shape, readShape] = useEngramShape(item.icon);
+  return (
+    <button
+      type="button" role="listitem" className={`engram tile--engram is-${shape} tier-${(item.tier || 'common').toLowerCase()}`}
+      title={item.name} aria-label={item.name} onClick={() => onSelect(item)}
+    >
+      <EngramBack shape={shape} />
+      {item.icon && <img src={item.icon} alt="" ref={readShape} onLoad={(e) => readShape(e.currentTarget)} />}
+      <EngramEdge shape={shape} />
+    </button>
+  );
+}
