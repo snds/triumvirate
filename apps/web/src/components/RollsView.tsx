@@ -1,12 +1,12 @@
 // Roll appraiser: every legendary and exotic weapon you own, grouped by type, graded against what
 // the community actually runs (our own crawl of public matches). Modeled on a popularity appraiser:
 // a letter grade per copy, PvE / PvP marks on perks, and an arrow where a better option exists.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppraisedItem, CommunityAppraisal, Grade, PerkMark, PerkOption, Role, Verdict } from '@triumvirate/core';
 import { DROP_WINDOW_DAYS, scoreRoll, toGrade, type DropWindow } from '@triumvirate/core/browser';
 import { applyPerks, fetchCommunityAppraisals, fetchDrops, fetchVendorOffers, type CommunityAppraisals, type RecentDrops, type VendorOffers } from '../api.ts';
 import {
-  decodeFilters, defaultFilters, encodeFilters, followCharacter, GRADE_ORDER, GROUP_LABEL, groupItems, isAppraisable, locationKey,
+  decodeFilters, defaultFilters, encodeFilters, followCharacter, GRADE_ORDER, GROUP_LABEL, groupItems, isAppraisable, locationKey, startOnCharacter,
   meetsGrade, passes, pct, ROLE_LABEL, ROLL_TYPE_LABEL, SORT_LABEL,
   type GroupBy, type RollFilters, type RollType, type SavedFilters, type SortBy,
 } from '../rolls-view.ts';
@@ -110,12 +110,23 @@ export function RollsView({ items, syncedAt, activeClass, onSelect, onChanged, o
   }, [activeClass, lastClass, settings.followCharacter]);
 
   const weapons = useMemo(() => items.filter(isAppraisable), [items]);
+  const locations = useMemo(() => [...new Set(weapons.map(locationKey))].sort((a, b) => (a === 'Vault' ? 1 : 0) - (b === 'Vault' ? 1 : 0) || a.localeCompare(b)), [weapons]);
+
+  // Location starts on the character played most recently. A choice you make in Location this
+  // visit is kept (only the swap-follow above moves it); on the next visit it starts fresh again,
+  // unless the saved choice already includes that character (say, it plus the vault).
+  const locationTouched = useRef(false);
+  useEffect(() => {
+    if (!settings.followCharacter || locationTouched.current) return;
+    if (startOnCharacter(filters, activeClass, locations) !== filters) setFilters((f) => startOnCharacter(f, activeClass, locations));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeClass, locations, settings.followCharacter]);
+  const defaults = settings.followCharacter ? startOnCharacter(defaultFilters(), activeClass, locations) : defaultFilters();
   const grades = data?.items ?? {};
   const shown = weapons.filter((i) => passes(i, i.instanceId ? grades[i.instanceId] : undefined, filters));
   const groups = groupItems(shown, grades, settings.groupBy, settings.sortBy);
-  const locations = [...new Set(weapons.map(locationKey))].sort((a, b) => (a === 'Vault' ? 1 : 0) - (b === 'Vault' ? 1 : 0) || a.localeCompare(b));
   const types = [...new Set(weapons.map((i) => i.type))].sort();
-  const changed = JSON.stringify(encodeFilters(filters)) !== JSON.stringify(encodeFilters(defaultFilters()));
+  const changed = JSON.stringify(encodeFilters(filters)) !== JSON.stringify(encodeFilters(defaults));
 
   // Activity stream: new drops, dated by the server when it first saw them, so every device
   // agrees and a fresh browser doesn't call old vault items new. Limited to a recent window.
@@ -165,12 +176,14 @@ export function RollsView({ items, syncedAt, activeClass, onSelect, onChanged, o
   }, [vendors]);
   const activityCount = drops.length + vendorMatches.length;
 
-  const toggle = <K extends keyof RollFilters>(key: K, value: RollFilters[K] extends Set<infer V> ? V : never) =>
+  const toggle = <K extends keyof RollFilters>(key: K, value: RollFilters[K] extends Set<infer V> ? V : never) => {
+    if (key === 'locations') locationTouched.current = true;
     setFilters((f) => {
       const next = new Set(f[key] as Set<unknown>);
       if (next.has(value)) next.delete(value); else next.add(value);
       return { ...f, [key]: next };
     });
+  };
 
   return (
     <section className={`rolls${open || compact ? '' : ' rolls--rail-closed'}${compact ? ' rolls--compact' : ''}`}>
@@ -207,10 +220,22 @@ export function RollsView({ items, syncedAt, activeClass, onSelect, onChanged, o
           <TabPanel id={panel} className="rolls__rail-body">
             <div className="rolls__panel-head">
               <h3>{PANELS.find((p) => p.id === panel)!.label}</h3>
-              {panel === 'filters' && changed && <button className="button button--quiet" onClick={() => setFilters(defaultFilters())}>Reset</button>}
+              {panel === 'filters' && changed && <button className="button button--quiet" onClick={() => { locationTouched.current = false; setFilters(defaults); }}>Reset</button>}
             </div>
             {panel === 'filters' && (
               <>
+                <FilterGroup title="Location">
+                  {locations.map((l) => (
+                    <Check key={l} checked={filters.locations.has(l)} onChange={() => toggle('locations', l)}>
+                      {l}{l === activeClass && <span className="muted"> · playing</span>}
+                    </Check>
+                  ))}
+                </FilterGroup>
+                <FilterGroup title="Rarity">
+                  {['Exotic', 'Legendary'].map((r) => (
+                    <Check key={r} checked={filters.rarities.has(r)} onChange={() => toggle('rarities', r)}>{r}</Check>
+                  ))}
+                </FilterGroup>
                 <FilterGroup title="Community roll type">
                   {ROLL_TYPES.map((t) => (
                     <Check key={t} checked={filters.rollTypes.has(t)} onChange={() => toggle('rollTypes', t)}>
@@ -236,18 +261,6 @@ export function RollsView({ items, syncedAt, activeClass, onSelect, onChanged, o
                 <FilterGroup title="Wish list">
                   {VERDICTS.map((v) => (
                     <Check key={v.value} checked={filters.verdicts.has(v.value)} onChange={() => toggle('verdicts', v.value)}>{v.label}</Check>
-                  ))}
-                </FilterGroup>
-                <FilterGroup title="Rarity">
-                  {['Exotic', 'Legendary'].map((r) => (
-                    <Check key={r} checked={filters.rarities.has(r)} onChange={() => toggle('rarities', r)}>{r}</Check>
-                  ))}
-                </FilterGroup>
-                <FilterGroup title="Location">
-                  {locations.map((l) => (
-                    <Check key={l} checked={filters.locations.has(l)} onChange={() => toggle('locations', l)}>
-                      {l}{l === activeClass && <span className="muted"> · playing</span>}
-                    </Check>
                   ))}
                 </FilterGroup>
                 <FilterGroup title="Weapon type" closed>
@@ -317,7 +330,7 @@ export function RollsView({ items, syncedAt, activeClass, onSelect, onChanged, o
                   <Check checked={settings.followCharacter} onChange={() => set('followCharacter', !settings.followCharacter)}>
                     Follow the character I'm playing
                   </Check>
-                  <p className="muted rolls__hint">When you switch characters, a location filter set to your old class moves to the new one. The vault stays as you set it.</p>
+                  <p className="muted rolls__hint">Location starts on the character you played last. When you switch characters, a location filter set to your old class moves to the new one. The vault stays as you set it.</p>
                 </FilterGroup>
                 <FilterGroup title="Sounds">
                   <Check checked={settings.soundDrops} onChange={() => { set('soundDrops', !settings.soundDrops); if (!settings.soundDrops) chime(); }}>
