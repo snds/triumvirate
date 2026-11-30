@@ -11,7 +11,8 @@ import { CharacterPicker } from './CharacterPicker.tsx';
 import { Icon } from './Icon.tsx';
 import { PageHead } from './PageHead.tsx';
 import { ItemTile, artLoaded, artReady } from './ItemTile.tsx';
-import { EngramBack, EngramEdge, isEngram, useEngramShape } from './Engram.tsx';
+import { isEngram } from './Engram.tsx';
+import { ShapeBack, ShapeEdge, shapeClass, shapeStyle, useArtShape, type ArtShape } from './ArtShape.tsx';
 import { Reveal, Sk } from './Skeleton.tsx';
 
 const tierClass = (tier?: string) => `tier-${(tier || 'common').toLowerCase()}`;
@@ -183,23 +184,24 @@ const WIDE_ART_RATIO = 1.25;
  * It has nothing to show under the art except a count, so the info bar is dropped:
  * the tile is just the art, with the count as a corner badge over it.
  */
-function SaleTile({ sale: s, label, aspect, onAspect }: { sale: VendorSale; label: string; aspect: number; onAspect: (r: number) => void }) {
-  const engram = isEngram(s);
-  const [shape, readShape] = useEngramShape(engram ? s.icon : undefined);
+function SaleTile({ sale: s, label, aspect, onAspect, shape, readShape }: {
+  sale: VendorSale; label: string; aspect: number; onAspect: (r: number) => void;
+  shape: ArtShape | null; readShape: (img: HTMLImageElement | null) => void;
+}) {
   const measure = (img: HTMLImageElement | null) => {
     if (img?.complete && img.naturalHeight > 0) onAspect(img.naturalWidth / img.naturalHeight);
-    if (engram) readShape(img);
+    readShape(img);
   };
-  const wide = !engram && aspect >= WIDE_ART_RATIO;
+  const wide = !shape && aspect >= WIDE_ART_RATIO;
   return (
     <div
-      className={`tile tile--bare${wide ? ' tile--wide' : ''}${engram ? ` tile--engram is-${shape}` : ''} ${tierClass(s.tier)}`}
-      style={wide ? ({ '--tile-aspect': aspect } as CSSProperties) : undefined}
+      className={`tile tile--bare${wide ? ' tile--wide' : ''}${shapeClass(shape)} ${tierClass(s.tier)}`}
+      style={wide ? ({ '--tile-aspect': aspect } as CSSProperties) : shapeStyle(shape)}
       role="img"
       aria-label={label}
     >
-      {/* Engrams without art (some vendor rewards) still show as an engram: the backplate and border. */}
-      {engram && <EngramBack shape={shape} />}
+      {/* Shaped art without an image (some vendor engrams) still shows its shape: backplate and border. */}
+      {shape && <ShapeBack shape={shape} />}
       {s.icon && (
         <img
           className="tile__icon" src={s.icon} alt="" decoding="async" draggable={false}
@@ -208,7 +210,7 @@ function SaleTile({ sale: s, label, aspect, onAspect }: { sale: VendorSale; labe
         />
       )}
       {s.watermark && !wide && <img className="tile__watermark" src={s.watermark} alt="" decoding="async" draggable={false} />}
-      {engram && <EngramEdge shape={shape} />}
+      {shape && <ShapeEdge shape={shape} />}
       {s.quantity > 1 && <span className="tile__count">{compactNumber(s.quantity)}</span>}
     </div>
   );
@@ -221,11 +223,13 @@ function SaleView({ sale: s, data, onSelect }: { sale: VendorSale; data: Vendors
   const label = [s.quantity > 1 && `${s.quantity.toLocaleString()} ×`, s.name, s.type, s.owned && 'owned', s.failure].filter(Boolean).join(' · ');
   // Art wider than square (raid and activity cards) gets a wide tile; known only once the image loads.
   const [aspect, setAspect] = useState(1);
-  const wide = !row && !isEngram(s) && aspect >= WIDE_ART_RATIO;
+  // The shape is read here, not in the tile, so the corner badges can sit on the outline's corners.
+  const [shape, readShape] = useArtShape(s.icon, isEngram(s) ? 'classic' : undefined, !row);
+  const wide = !row && !shape && aspect >= WIDE_ART_RATIO;
   return (
     <li className={`sale${s.failure ? ' is-locked' : ''}${s.owned ? ' is-owned' : ''}${wide ? ' is-wide' : ''}`} title={s.failure ? `${s.name}: ${s.failure}` : undefined}>
-      <div className="sale__art">
-        {row ? <ItemTile item={row} onSelect={onSelect} /> : <SaleTile sale={s} label={label} aspect={aspect} onAspect={setAspect} />}
+      <div className={`sale__art${shape ? ' is-shaped' : ''}`} style={shapeStyle(shape)}>
+        {row ? <ItemTile item={row} onSelect={onSelect} /> : <SaleTile sale={s} label={label} aspect={aspect} onAspect={setAspect} shape={shape} readShape={readShape} />}
         {s.owned && <span className="sale__owned" title="You own this"><Icon name="check" /></span>}
         {grade && <span className={`sale__grade grade--${grade.toLowerCase()}`} title={`Community grade ${grade}`}>{grade}</span>}
         {s.failure && <span className="sale__lock" aria-hidden><Icon name="lock" filled /></span>}

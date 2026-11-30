@@ -2601,15 +2601,23 @@ button, a, label, summary, select, [role='button'] { touch-action: manipulation;
 .vendor-cat { display: grid; gap: var(--space-2); }
 .vendor-cat__title { margin: 0; font-size: var(--font-size-12); font-weight: var(--font-weight-semibold); color: var(--text-secondary); }
 .vendor-cat__grid {
-  display: grid; gap: var(--space-3) var(--space-2);
+  display: grid; gap: var(--space-3) var(--vendor-grid-gap-x);
   grid-template-columns: repeat(auto-fill, minmax(calc(var(--tile-size) + var(--space-6)), 1fr));
   margin: 0; padding: 0; list-style: none;
 }
 
 .sale { display: grid; justify-items: center; align-content: start; gap: var(--space-1); min-width: 0; text-align: center; }
 .sale__art { position: relative; }
-/* A wide tile takes two grid columns so its name gets the same room as its art. */
-.sale.is-wide { grid-column: span 2; }
+/* A wide tile takes two grid columns so its name gets the same room as its art. Its left edge lines up
+   with the square tiles above and below: each of those sits centered in a column of
+   (span - gap) / 2, so the wide one starts that same inset from the left of its span. The column
+   shrinks to the art, so the name centers under the art, not under the whole span. */
+.sale.is-wide {
+  grid-column: span 2;
+  justify-content: start;
+  grid-template-columns: min-content;
+  padding-left: calc(((100% - var(--vendor-grid-gap-x)) / 2 - var(--tile-size)) / 2);
+}
 /* Can't be bought yet (rank, prerequisites): still shown, dimmed, with the reason on hover. */
 .sale.is-locked .sale__art .tile { opacity: var(--vendor-locked-opacity); }
 .sale__owned, .sale__lock, .sale__grade {
@@ -3081,55 +3089,72 @@ li.title-card { cursor: default; }
   /* Searching grows the tab bar a row (the kind scopes), which is where the button would be. */
   .app:has(.tabbar--searching) .back-to-top { visibility: hidden; opacity: 0; }
 }
-/* ── Engrams ───────────────────────────────────────────────
-   Engram art is drawn on a transparent square, so engram tiles drop the square border, fill, and
-   shadows. Two vector outlines (Engram.tsx) take over: one under the art (backplate and state ring),
-   one over it (the tier border). Every state draws on the outline, not the box. */
-.tile--engram {
-  --engram-clip: polygon(31.73% 8.28%, 67.73% 8.28%, 75.65% 13.06%, 94.2% 44.94%, 94.2% 57.28%, 76.76% 86.36%, 67.73% 91.72%, 31.73% 91.72%, 22.71% 86.38%, 5.27% 56.73%, 5.27% 45.48%, 23% 13.34%);
+/* ── Shaped tiles ──────────────────────────────────────────
+   Engrams, armor set boxes, and ornament crates are objects drawn on a transparent square, so their
+   tiles drop the square border, fill, and shadows. A vector outline (ArtShape.tsx) takes over: one
+   under the art (backplate and state ring), one over it (the tier border). Every state draws on the
+   outline, not the box. The tile's inline style carries --shape-clip and the outline's top corners. */
+.tile--shaped {
   /* State rings: the gap between border and ring, and the ring itself. None at rest. */
-  --engram-gap: 0px;
-  --engram-ring: 0px;
-  --engram-ring-color: transparent;
-  --engram-edge: var(--tile-tier);
+  --shape-gap: 0px;
+  --shape-ring: 0px;
+  --shape-ring-color: transparent;
+  --shape-edge: var(--tile-tier);
   border-color: transparent;
   border-radius: 0;
   background: none;
   overflow: visible;
 }
-.tile--engram.is-faceted { --engram-clip: polygon(20.83% 6.25%, 79.17% 6.25%, 100% 55.21%, 76.04% 93.75%, 23.96% 93.75%, 0% 55.21%); }
-.tile--engram.is-masterworked { --engram-edge: var(--masterwork); }
-.engram-shape { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.engram-shape--edge { z-index: 1; }
-.engram-shape polygon { vector-effect: non-scaling-stroke; fill: none; }
-.engram-shape .engram-shape__fill { fill: var(--engram-backplate); }
-.engram-shape__edge { stroke: var(--engram-edge); stroke-width: var(--tile-border-width); }
+.tile--shaped.is-masterworked { --shape-edge: var(--masterwork); }
+.art-shape { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.art-shape--edge { z-index: 1; }
+.art-shape polygon { vector-effect: non-scaling-stroke; fill: none; }
+.art-shape .art-shape__fill { fill: var(--shape-backplate); }
+.art-shape__edge { stroke: var(--shape-edge); stroke-width: var(--tile-border-width); }
 /* Centered strokes: half the width lands outside the outline, so these widths put the ring's inner
    edge at border + gap and its outer edge at border + gap + ring. Round joins keep the offset even at the points. */
-.engram-shape .engram-shape__cut { fill: black; stroke: black; stroke-linejoin: round; stroke-width: calc(var(--tile-border-width) + 2 * var(--engram-gap)); }
-.engram-shape__ring { stroke: var(--engram-ring-color); stroke-linejoin: round; stroke-width: calc(var(--tile-border-width) + 2 * (var(--engram-gap) + var(--engram-ring))); }
+.art-shape .art-shape__cut { fill: black; stroke: black; stroke-linejoin: round; stroke-width: calc(var(--tile-border-width) + 2 * var(--shape-gap)); }
+.art-shape__ring { stroke: var(--shape-ring-color); stroke-linejoin: round; stroke-width: calc(var(--tile-border-width) + 2 * (var(--shape-gap) + var(--shape-ring))); }
 /* Square overlays follow the outline too. */
-.tile--engram .tile__moving, .tile--engram .tile__holofoil, .tile--engram .tile__watermark { clip-path: var(--engram-clip); }
+.tile--shaped .tile__moving, .tile--shaped .tile__holofoil, .tile--shaped .tile__watermark { clip-path: var(--shape-clip); }
 
 /* Rest, hover, focus, picked, moving, just moved, dragging: no square shadows; the shadow is cast by the shape. */
-.tile.tile--engram, .item-header__art.tile--engram { box-shadow: none; }
-.tile.tile--engram { transition: transform var(--motion-fast) var(--motion-move), filter var(--motion-fast) var(--motion-move); }
+.tile.tile--shaped, .item-header__art.tile--shaped { box-shadow: none; }
+.tile.tile--shaped { transition: transform var(--motion-fast) var(--motion-move), filter var(--motion-fast) var(--motion-move); }
 @media (hover: hover) {
-  .tile.tile--engram:hover { filter: drop-shadow(calc(var(--mx, 0) * -3px) calc(4px + var(--my, 0) * -3px) 7px rgb(0 0 0 / 0.55)); }
+  .tile.tile--shaped:hover { filter: drop-shadow(calc(var(--mx, 0) * -3px) calc(4px + var(--my, 0) * -3px) 7px rgb(0 0 0 / 0.55)); }
 }
-.tile--engram:focus-visible { outline: none; --engram-gap: var(--engram-focus-gap); --engram-ring: var(--engram-focus-ring); --engram-ring-color: var(--accent); }
-.tile--engram.is-picked { --engram-gap: var(--engram-focus-gap); --engram-ring: var(--engram-focus-ring); --engram-ring-color: var(--tile-picked-ring); }
-.drag-ghost.tile--engram { filter: drop-shadow(0 12px 14px rgb(0 0 0 / 0.55)); }
+.tile--shaped:focus-visible { outline: none; --shape-gap: var(--shape-focus-gap); --shape-ring: var(--shape-focus-ring); --shape-ring-color: var(--accent); }
+.tile--shaped.is-picked { --shape-gap: var(--shape-focus-gap); --shape-ring: var(--shape-focus-ring); --shape-ring-color: var(--tile-picked-ring); }
+.drag-ghost.tile--shaped { filter: drop-shadow(0 12px 14px rgb(0 0 0 / 0.55)); }
 /* Just moved: the same gold ring and glow as other tiles, on the outline. */
-[data-just-moved].tile--engram { animation: engram-just-moved 2.4s ease-out; --engram-ring: var(--engram-moved-ring); --engram-ring-color: var(--accent); }
-[data-just-moved].tile--engram .engram-shape__ring { animation: engram-ring-fade 2.4s ease-out forwards; }
-@keyframes engram-just-moved {
+[data-just-moved].tile--shaped { animation: shape-just-moved 2.4s ease-out; --shape-ring: var(--shape-moved-ring); --shape-ring-color: var(--accent); }
+[data-just-moved].tile--shaped .art-shape__ring { animation: shape-ring-fade 2.4s ease-out forwards; }
+@keyframes shape-just-moved {
   0%, 40% { filter: drop-shadow(0 0 9px color-mix(in srgb, var(--accent) 60%, transparent)); }
   100% { filter: drop-shadow(0 0 0 transparent); }
 }
-@keyframes engram-ring-fade { 0%, 40% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes shape-ring-fade { 0%, 40% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  [data-just-moved].tile--engram, [data-just-moved].tile--engram .engram-shape__ring { animation-duration: 4s; }
+  [data-just-moved].tile--shaped, [data-just-moved].tile--shaped .art-shape__ring { animation-duration: 4s; }
 }
 /* The item header's art box: same treatment, border drawn on the outline. */
-.item-header__art.tile--engram { border-color: transparent; border-radius: 0; overflow: visible; }
+.item-header__art.tile--shaped { border-color: transparent; border-radius: 0; overflow: visible; }
+
+/* Corner badges sit on the outline's top corners, not the empty corners of the square:
+   centered on the corner, like a square tile's badges sit centered on its corners.
+   (Corners are fractions of the art box, which is inset from the tile by the border.) */
+.sale__art.is-shaped .sale__lock, .sale__art.is-shaped .sale__grade {
+  left: calc(var(--tile-border-width) + var(--shape-tl-x) * (100% - 2 * var(--tile-border-width)) - var(--shape-badge-half));
+  top: calc(var(--tile-border-width) + var(--shape-tl-y) * (100% - 2 * var(--tile-border-width)) - var(--shape-badge-half));
+}
+.sale__art.is-shaped .sale__owned {
+  right: auto;
+  left: calc(var(--tile-border-width) + var(--shape-tr-x) * (100% - 2 * var(--tile-border-width)) - var(--shape-badge-half));
+  top: calc(var(--tile-border-width) + var(--shape-tr-y) * (100% - 2 * var(--tile-border-width)) - var(--shape-badge-half));
+}
+.tile--shaped .tile__lock {
+  right: auto;
+  left: calc(var(--shape-tr-x) * 100% - var(--badge-size) * var(--s) / 2);
+  top: calc(var(--shape-tr-y) * 100% - var(--badge-size) * var(--s) / 2);
+}
