@@ -287,13 +287,14 @@ export function equippedSubclass(
 
 /** The artifact perks a character has switched on (CharacterProgressions, component 202). */
 export function activeArtifactPerks(
-  profile: DestinyProfileResponse, manifest: Pick<ManifestTables, 'items'>, characterId: string,
+  profile: DestinyProfileResponse, manifest: Pick<ManifestTables, 'items'> & Partial<Pick<ManifestTables, 'extras'>>, characterId: string,
 ): ArtifactPerk[] | undefined {
   const art = profile.characterProgressions?.data?.[characterId]?.seasonalArtifact;
   if (!art?.tiers) return undefined;
   return art.tiers.flatMap((t) => t.items.filter((i) => i.isActive)).map((i) => {
     const d = manifest.items[i.itemHash]?.displayProperties;
-    return { hash: i.itemHash, name: d?.name ?? 'Artifact perk', icon: bungieUrl(d?.icon), ...(d?.description ? { description: d.description } : {}) };
+    const description = perkText(manifest, i.itemHash);
+    return { hash: i.itemHash, name: d?.name ?? 'Artifact perk', icon: bungieUrl(d?.icon), ...(description ? { description } : {}) };
   });
 }
 
@@ -304,8 +305,13 @@ export interface ArtifactBoard {
   tiers: { tier: number; unlocked: boolean; pointsToUnlock: number; perks: (ArtifactPerk & { active: boolean })[] }[];
 }
 
+/** An artifact perk's text: its own description, or the sandbox perk text the loader kept when that's blank. */
+function perkText(manifest: Pick<ManifestTables, 'items'> & Partial<Pick<ManifestTables, 'extras'>>, hash: number): string | undefined {
+  return manifest.items[hash]?.displayProperties?.description || manifest.extras?.[hash]?.description || undefined;
+}
+
 export function artifactBoard(
-  profile: DestinyProfileResponse, manifest: Pick<ManifestTables, 'items'>, characterId: string,
+  profile: DestinyProfileResponse, manifest: Pick<ManifestTables, 'items'> & Partial<Pick<ManifestTables, 'extras'>>, characterId: string,
 ): ArtifactBoard | undefined {
   const art = profile.characterProgressions?.data?.[characterId]?.seasonalArtifact;
   if (!art?.tiers) return undefined;
@@ -319,9 +325,10 @@ export function artifactBoard(
       // Hidden perks are placeholders Bungie hasn't revealed yet.
       perks: t.items.filter((p) => p.isVisible !== false).map((p) => {
         const d = manifest.items[p.itemHash]?.displayProperties;
+        const description = perkText(manifest, p.itemHash);
         return {
           hash: p.itemHash, name: d?.name ?? 'Artifact perk', icon: bungieUrl(d?.icon),
-          ...(d?.description ? { description: d.description } : {}), active: !!p.isActive,
+          ...(description ? { description } : {}), active: !!p.isActive,
         };
       }),
     })),

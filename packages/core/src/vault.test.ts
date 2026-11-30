@@ -375,3 +375,18 @@ test('artifactBoard lists every visible perk by column, with which are on', () =
   assert.deepEqual(board.tiers[0]!.perks.map((p) => [p.name, p.active, p.description]), [['Anti-Barrier', true, 'Pierces shields.'], ['Volatile Flow', false, undefined]]);
   assert.equal(artifactBoard(profile, { items }, 'nope'), undefined);
 });
+
+test('artifact perks with a blank description get their sandbox perk text', () => {
+  const x = slimItems({
+    61: { itemType: 19, plug: { plugCategoryIdentifier: 'enhancements.artifact' }, displayProperties: { description: '' }, perks: [{ perkHash: 900, perkVisibility: 2 }] },
+    62: { itemType: 19, plug: { plugCategoryIdentifier: 'enhancements.artifact' }, displayProperties: { description: '' }, perks: [{ perkHash: 901, perkVisibility: 0 }] },
+  } as never, new Set([61]));
+  assert.deepEqual(x[61]?.perkHashes, [900]);
+  assert.equal(x[62]?.perkHashes, undefined);
+  fillPartDescriptions(x, { 900: { displayProperties: { description: 'Weakened kills fire a seeking missile.' } } });
+  const profile = { characterProgressions: { data: { c1: { seasonalArtifact: {
+    tiers: [{ isUnlocked: true, items: [{ itemHash: 61, isActive: true }] }],
+  } } } } } as unknown as DestinyProfileResponse;
+  const items = { 61: { displayProperties: { name: 'Void Infestation', description: '' } } } as never;
+  assert.equal(artifactBoard(profile, { items, extras: x }, 'c1')!.tiers[0]!.perks[0]!.description, 'Weakened kills fire a seeking missile.');
+});

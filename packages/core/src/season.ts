@@ -61,7 +61,9 @@ function rankRow(hash: number, info: ProgressionInfo, p: DestinyProgression): Ra
 }
 
 /** Everything the tracker shows, read from the most recently played character. */
-export function seasonSummary(profile: DestinyProfileResponse, manifest: Pick<ManifestTables, 'season'>, now = new Date()): SeasonSummary {
+export function seasonSummary(
+  profile: DestinyProfileResponse, manifest: Pick<ManifestTables, 'season'> & Partial<Pick<ManifestTables, 'items'>>, now = new Date(),
+): SeasonSummary {
   const t = manifest.season;
   const out: SeasonSummary = { ranks: [] };
   const data = profile.profile?.data;
@@ -99,7 +101,9 @@ export function seasonSummary(profile: DestinyProfileResponse, manifest: Pick<Ma
   const charArt = chars[0] ? profile.characterProgressions?.data?.[chars[0].characterId]?.seasonalArtifact : undefined;
   const artHash = art?.artifactHash ?? charArt?.artifactHash;
   if (artHash) {
-    const def = t.artifacts[artHash];
+    // The artifact definition keeps an earlier season's name; the season's artifact item has the real one.
+    const item = season?.artifactItem ? manifest.items?.[season.artifactItem]?.displayProperties : undefined;
+    const def = item?.name ? { name: item.name, icon: item.icon ? `https://www.bungie.net${item.icon}` : t.artifacts[artHash]?.icon } : t.artifacts[artHash];
     const prog = (p?: DestinyProgression) => (p ? { progress: p.progressToNextLevel ?? 0, next: p.nextLevelAt ?? 0 } : undefined);
     out.artifact = {
       name: def?.name ?? 'Seasonal artifact', ...(def?.icon ? { icon: def.icon } : {}),

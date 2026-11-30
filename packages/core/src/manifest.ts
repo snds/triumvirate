@@ -90,9 +90,15 @@ export interface ProgressionInfo {
   steps: { name: string; total: number; icon?: string }[];
 }
 export interface SeasonTables {
-  seasons: Record<string, { name: string; number: number; startDate?: string; endDate?: string; passes: { hash: number; start?: string; end?: string }[]; icon?: string; art?: string }>;
+  seasons: Record<string, { name: string; number: number; startDate?: string; endDate?: string; passes: { hash: number; start?: string; end?: string }[]; icon?: string; art?: string; artifactItem?: number }>;
   passes: Record<string, { name: string; icon?: string; reward: number; prestige?: number }>;
+  /**
+   * Bungie reuses one artifact definition across seasons and leaves its old name on it, so the
+   * season's own artifact item (seasons[].artifactItem) is the trusted name; this is the fallback.
+   */
   artifacts: Record<string, { name: string; icon?: string }>;
+  /** Every perk item on any artifact, so the item loader keeps their perk text. */
+  artifactPerks?: number[];
   /** Only the ranks and season pass progressions; the full table is mostly faction trivia. */
   progressions: Record<string, ProgressionInfo>;
   /** Rank progressions to show, in display order. */
@@ -116,6 +122,7 @@ export function slimSeason(
       icon: url(s.displayProperties?.icon),
       // Key art (720×405, soft transparent edges made to sit on a dark ground). Older seasons have none.
       ...(s.backgroundImagePath ? { art: url(s.backgroundImagePath) } : {}),
+      ...(s.artifactItemHash ? { artifactItem: s.artifactItemHash } : {}),
     };
   }
   const keep = new Set<number>();
@@ -135,7 +142,12 @@ export function slimSeason(
       steps: (p.steps ?? []).map((st: any) => ({ name: st.stepName ?? '', total: st.progressTotal ?? 0, ...(st.icon ? { icon: url(st.icon) } : {}) })),
     };
   }
-  for (const [h, a] of Object.entries(artifacts)) out.artifacts[h] = { name: a.displayProperties?.name ?? '', icon: url(a.displayProperties?.icon) };
+  const perks = new Set<number>();
+  for (const [h, a] of Object.entries(artifacts)) {
+    out.artifacts[h] = { name: a.displayProperties?.name ?? '', icon: url(a.displayProperties?.icon) };
+    for (const t of a.tiers ?? []) for (const i of t.items ?? []) if (i.itemHash) perks.add(i.itemHash);
+  }
+  if (perks.size) out.artifactPerks = [...perks];
   return out;
 }
 
@@ -225,8 +237,8 @@ export interface ItemExtra {
   /** Weapons, armor, their ornaments, and ghosts, ships, and sparrows: Bungie's 1920×1080 studio render, as a bungie.net path. */
   screenshot?: string;
   /**
-   * Subclass parts whose own description is blank (most aspects and fragments): the text from
-   * their sandbox perks, which is where the game keeps it.
+   * Subclass parts and artifact perks whose own description is blank (most aspects, fragments,
+   * and artifact perks): the text from their sandbox perks, which is where the game keeps it.
    */
   description?: string;
   /** Working field while loading: the perks `description` is read from. Removed before saving. */
@@ -258,8 +270,8 @@ export function fillPartDescriptions(extras: Record<string, ItemExtra>, perks: R
 /** ItemType: Ship 21, Vehicle (sparrow) 22, Ghost 24. */
 const COSMETIC_TYPES = new Set([21, 22, 24]);
 
-/** Keeps only what ItemExtra needs, for gear and for plugs. */
-export function slimItems(full: Record<string, DestinyInventoryItemDefinition>): Record<string, ItemExtra> {
+/** Keeps only what ItemExtra needs, for gear and for plugs. `artifactPerks`: item hashes of artifact perks, which also get their perk text. */
+export function slimItems(full: Record<string, DestinyInventoryItemDefinition>, artifactPerks: ReadonlySet<number> = new Set()): Record<string, ItemExtra> {
   const out: Record<string, ItemExtra> = {};
   for (const [hash, d] of Object.entries(full)) {
     const gear = d.itemType === 2 || d.itemType === 3;
@@ -299,8 +311,11 @@ export function slimItems(full: Record<string, DestinyInventoryItemDefinition>):
       }
     }
     if (d.plug?.plugCategoryIdentifier) x.plugCategory = d.plug.plugCategoryIdentifier;
-    if (SUBCLASS_PART.test(x.plugCategory ?? '') && !d.displayProperties?.description) {
-      const perks = (d.perks ?? []).filter((p) => p.perkVisibility === 0).map((p) => p.perkHash);
+    if ((SUBCLASS_PART.test(x.plugCategory ?? '') || artifactPerks.has(Number(hash))) && !d.displayProperties?.description) {
+      const all = d.perks ?? [];
+      // Visible perks first; artifact perks sometimes mark their only perk hidden.
+      const visible = all.filter((p) => p.perkVisibility === 0);
+      const perks = (visible.length ? visible : all).map((p) => p.perkHash);
       if (perks.length) x.perkHashes = perks;
     }
     // Ornaments carry their own render, shown in the item dialog's header and strip.
@@ -339,7 +354,7 @@ const TABLES = {
 } as const;
 
 /** Bump when a slim table keeps new fields, so cached slim files are rebuilt. */
-const SLIM_VERSION = 11;
+const SLIM_VERSION = 12;
 
 /**
  * Opens the live manifest: its version, and a loader that downloads a table once and keeps it on
@@ -434,8 +449,9 @@ export async function loadManifest(
   // Activity mode glyphs and banners: one small table, cosmetic, never blocking.
   const modes = await load(TABLES.modes, slimModes).catch(() => undefined);
   // The full item table is huge; load it after the others so peak memory stays lower.
-  const extras = await load(TABLES.fullItems, slimItems);
-  // Aspects and fragments describe themselves through sandbox perks; keep only those perks' text.
+  const artifactPerks = new Set(season?.artifactPerks ?? []);
+  const extras = await load(TABLES.fullItems, (full: Record<string, DestinyInventoryItemDefinition>) => slimItems(full, artifactPerks));
+  // Aspects, fragments, and artifact perks describe themselves through sandbox perks; keep only those perks' text.
   const wanted = new Set(Object.values(extras).flatMap((x) => x.perkHashes ?? []).map(String));
   await load(TABLES.sandboxPerks, (full: Record<string, DestinySandboxPerkDefinition>) =>
     Object.fromEntries(Object.entries(full).filter(([h]) => wanted.has(h)).map(([h, p]) => [h, { displayProperties: p.displayProperties }])), 'parts')

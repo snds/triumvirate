@@ -322,7 +322,7 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
     },
     {
       name: 'season_artifact',
-      description: 'The season pass rank, the seasonal artifact (power bonus, perk points earned), and every artifact perk by column for each character (or one character id): which perks are on, and which columns are unlocked. Bungie can\'t switch artifact perks from outside the game, so this is read-only.',
+      description: 'The season pass rank, the seasonal artifact (power bonus, perk points earned), and every artifact perk by column for each character (or one character id): what each perk does, which are on, and which columns are unlocked. Bungie can\'t switch artifact perks from outside the game, so this is read-only.',
       input_schema: { type: 'object', properties: { characterId: { type: 'string', description: 'Optional. A character id from inventory_summary.' } }, additionalProperties: false },
       run: (async ({ characterId }: { characterId?: string }) => {
         const t = await validTokens();
