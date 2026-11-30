@@ -104,7 +104,8 @@ html, body, #root { height: 100%; overflow: clip; }
 }
 .app > .main { grid-row: 3; }
 .app > .topbar { grid-column: 1 / -1; }
-.main { position: relative; overflow: auto; padding-bottom: calc(var(--chat-fab-size) + 2 * var(--space-4)); } /* positioned, so visually hidden text stays inside it */
+/* positioned, so visually hidden text stays inside it. A size container, so a rail inside can be exactly as tall as the visible area (100cqh). */
+.main { --main-end-clearance: calc(var(--chat-fab-size) + 2 * var(--space-4)); container: main / size; position: relative; overflow: auto; padding-bottom: var(--main-end-clearance); }
 
 /* Top bar */
 .topbar {
@@ -1002,7 +1003,7 @@ body.is-dragging-item .tile { pointer-events: none; }
 /* ── Roll appraiser ─────────────────────────────────────── */
 .rolls { display: grid; grid-template-columns: var(--roll-rail-width) 1fr; min-height: 100%; }
 .rolls--rail-closed { grid-template-columns: auto 1fr; }
-.rolls__rail { position: sticky; top: 0; align-self: start; max-height: calc(100vh - var(--topbar-height)); overflow: auto; border-right: 1px solid var(--border-subtle); background: var(--surface-panel); padding: var(--space-2) var(--space-3); }
+.rolls__rail { position: sticky; top: 0; align-self: start; height: 100cqh; overflow: auto; border-right: 1px solid var(--border-subtle); background: var(--surface-panel); padding: var(--space-2) var(--space-3); }
 .rolls__rail-head { display: flex; justify-content: space-between; align-items: center; }
 .rolls__filter { border-bottom: 1px solid var(--border-subtle); padding: var(--space-2) 0; }
 .rolls__filter summary { cursor: pointer; font-size: var(--font-size-13); font-weight: var(--font-weight-semibold); color: var(--text-primary); }
@@ -1013,6 +1014,10 @@ body.is-dragging-item .tile { pointer-events: none; }
 .rolls__range { display: flex; align-items: center; gap: var(--space-2); }
 .rolls__select { background: var(--surface-raised); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: var(--space-0-5) var(--space-2); }
 .rolls__main { padding: var(--space-4) var(--page-gutter); min-width: 0; }
+/* Desktop: the rail runs the full height of the content area, top to bottom, even at the end of the
+   scroll. So the clearance for the chat button moves from .main into the list column. */
+.main:has(> .rolls:not(.rolls--compact)) { padding-bottom: 0; }
+.rolls:not(.rolls--compact) .rolls__main { padding-bottom: var(--main-end-clearance); }
 .rolls__head { margin-bottom: var(--space-3); }
 .rolls__head p { margin: var(--space-1) 0 0; font-size: var(--font-size-13); }
 .rolls__group { margin-bottom: var(--space-4); }
