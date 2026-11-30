@@ -28,16 +28,25 @@ const KEEP_FRONTIER = 5_000;
 const ROLLUP_DAYS = 30;
 /** A Bungie call that hangs longer than this is given up on, so a crawl can never stay "running" forever. */
 const CALL_TIMEOUT_MS = 30_000;
+/**
+ * Profiles kept in memory during a run, newest first out last. A visited player's profile is
+ * usually needed again only within the next few matches, so a refetch past this is rare.
+ */
+const KEEP_PROFILES = 2_000;
+/** Samples and progress are written to disk every this many matches, so a crash loses little. */
+const SAVE_EVERY_MATCHES = 50;
 
 export interface Player { membershipType: number; membershipId: string }
 
 export interface CrawlOptions {
-  /** Bungie calls this run may make. Default 10,000 (about 45 minutes at the default rate). */
+  /** Bungie calls this run may make. Default 10,000 (about 2.5 hours at the default rate). */
   maxRequests?: number;
   /** Only matches newer than this, so equipped gear still matches what was used. Default 6. */
   maxAgeHours?: number;
   /** Default 4. Bungie's own limit is much higher; we stay well under it. */
   ratePerSecond?: number;
+  /** A run stops after this many minutes even with budget left. Default 180. */
+  maxMinutes?: number;
 }
 
 export interface CrawlStatus {
@@ -88,6 +97,7 @@ export function createCommunity(deps: CommunityDeps) {
   const timeOf = (d: Date) => d.toLocaleString('en-US', { timeZone: deps.timeZone, dateStyle: 'medium', timeStyle: 'short' });
   let status: CrawlStatus = { running: false, requests: 0, matches: 0, samples: 0 };
   let stopRequested = false;
+  let timedOut = false;
   let current: CommunityRollup | undefined;
   let history: Record<string, CommunityRollup> | undefined;
   let builds: BuildUsageRollup | undefined;
@@ -101,13 +111,14 @@ export function createCommunity(deps: CommunityDeps) {
   }
 
   /** Wraps the client with pacing, a request budget, and one back-off retry when throttled. */
-  function paced(http: HttpClient, opts: Required<CrawlOptions>): HttpClient {
+  function paced(http: HttpClient, opts: Required<CrawlOptions>, deadline: number): HttpClient {
     const gap = 1000 / opts.ratePerSecond;
     let last = 0;
     return async <T>(config: HttpClientConfig): Promise<T> => {
       for (let attempt = 0; ; attempt++) {
         if (stopRequested) throw new StopCrawl();
         if (status.requests >= opts.maxRequests) throw new StopCrawl();
+        if (now().getTime() >= deadline) { timedOut = true; throw new StopCrawl(); }
         const wait = last + gap - Date.now();
         if (wait > 0) await sleep(wait);
         last = Date.now();
@@ -130,8 +141,9 @@ export function createCommunity(deps: CommunityDeps) {
       log(`Crawl (${trigger}) not started: another crawl has been running since ${status.startedAt}.`);
       return status;
     }
-    const o: Required<CrawlOptions> = { maxRequests: 10_000, maxAgeHours: 6, ratePerSecond: 4, ...opts };
+    const o: Required<CrawlOptions> = { maxRequests: 10_000, maxAgeHours: 6, ratePerSecond: 4, maxMinutes: 180, ...opts };
     stopRequested = false;
+    timedOut = false;
     const started = now();
     status = { running: true, startedAt: started.toISOString(), requests: 0, matches: 0, samples: 0, lastRun: status.lastRun };
     let discovery = 0;
@@ -156,19 +168,33 @@ export function createCommunity(deps: CommunityDeps) {
       }
       log(`Crawl (${trigger}) started: ${seeded ? 'fresh start from your own account' : `${state.frontier.length} players queued`}, ` +
         `budget ${o.maxRequests} requests, matches from the last ${o.maxAgeHours} hours.`);
-      const http = paced(deps.http, o);
+      const http = paced(deps.http, o, started.getTime() + o.maxMinutes * 60_000);
+      // A full profile answer is 200 KB to 1 MB. Only the few fields the samples need are kept,
+      // and only for the most recent players, so a long run can't fill the server's memory.
       const profiles = new Map<string, DestinyProfileResponse | undefined>();
+      const remember = (id: string, p: DestinyProfileResponse | undefined) => {
+        profiles.set(id, p);
+        if (profiles.size > KEEP_PROFILES) profiles.delete(profiles.keys().next().value!);
+      };
       const profileOf = async (p: Player) => {
         if (!profiles.has(p.membershipId)) {
           try {
             const r = await getProfile(http, { membershipType: p.membershipType, destinyMembershipId: p.membershipId, components: PROFILE_COMPONENTS as never });
-            profiles.set(p.membershipId, r.Response);
+            remember(p.membershipId, slimProfile(r.Response));
           } catch (e) {
             if (e instanceof StopCrawl) throw e;
-            profiles.set(p.membershipId, undefined); // private, deleted, or wrong platform: skip
+            remember(p.membershipId, undefined); // private, deleted, or wrong platform: skip
           }
         }
         return profiles.get(p.membershipId);
+      };
+      // Writes what's been found so far and where the crawl is, so a crash or restart loses little.
+      let sinceSave = 0;
+      const checkpoint = async () => {
+        await saveSamples(found.splice(0));
+        await saveLines('armor', armorFound.splice(0));
+        await writeJson('state.json', { ...state, seen: [...seen].slice(-KEEP_SEEN) });
+        sinceSave = 0;
       };
       const cutoff = now().getTime() - o.maxAgeHours * 3_600_000;
       const enqueue = (pgcr: DestinyPostGameCarnageReportData) => {
@@ -222,6 +248,7 @@ export function createCommunity(deps: CommunityDeps) {
               found.push(...s);
               status.samples += s.length;
               armorFound.push(...extractArmorSamples(manifest, pgcr, byId));
+              if (++sinceSave >= SAVE_EVERY_MATCHES) await checkpoint();
             }
           }
           // About to run out of players (say, a fresh start when you haven't played tonight):
@@ -243,8 +270,8 @@ export function createCommunity(deps: CommunityDeps) {
         if (!(e instanceof StopCrawl)) throw e;
       }
       state.seen = [...seen].slice(-KEEP_SEEN);
-      await saveSamples(found);
-      await saveLines('armor', armorFound);
+      await saveSamples(found.splice(0));
+      await saveLines('armor', armorFound.splice(0));
       await rebuild(manifest);
     } catch (e) {
       status.error = (e as Error).message;
@@ -262,7 +289,7 @@ export function createCommunity(deps: CommunityDeps) {
       await writeJson('state.json', state).catch((err) => logError('Could not save state.json:', err));
       status = { ...status, running: false, lastRun: state.lastRun, totalSamples: await countSamples().catch(() => undefined) };
       const minutes = Math.round((now().getTime() - started.getTime()) / 60_000);
-      log(`Crawl (${trigger}) ${error ? 'stopped early' : 'finished'} after ${minutes} min: ${requests} requests, ${matches} matches, ` +
+      log(`Crawl (${trigger}) ${error ? 'stopped early' : timedOut ? 'reached its time limit' : 'finished'} after ${minutes} min: ${requests} requests, ${matches} matches, ` +
         `${samples} samples${discovery ? `, ${discovery} older matches used to find players` : ''}, ${state.frontier.length} players left to visit.`);
       if (!error && !matches) log('No recent matches were found, so no new data. The next run picks up from the players found this time.');
     }
@@ -436,6 +463,30 @@ export function createCommunity(deps: CommunityDeps) {
 export type Community = ReturnType<typeof createCommunity>;
 
 class StopCrawl extends Error {}
+
+/**
+ * Keeps only what the sample extractors read: character ids, each character's class and stats,
+ * the equipped items, and each equipped item's plug hashes (socket order kept).
+ */
+export function slimProfile(r: DestinyProfileResponse | undefined): DestinyProfileResponse | undefined {
+  if (!r) return undefined;
+  const characters: Record<string, unknown> = {};
+  for (const [id, c] of Object.entries(r.characters?.data ?? {})) characters[id] = { classType: c.classType, stats: c.stats };
+  const equipment: Record<string, unknown> = {};
+  for (const [id, e] of Object.entries(r.characterEquipment?.data ?? {})) {
+    equipment[id] = { items: (e.items ?? []).map((i) => ({ itemHash: i.itemHash, itemInstanceId: i.itemInstanceId, bucketHash: i.bucketHash })) };
+  }
+  const sockets: Record<string, unknown> = {};
+  for (const [id, s] of Object.entries(r.itemComponents?.sockets?.data ?? {})) {
+    sockets[id] = { sockets: (s.sockets ?? []).map((p) => ({ plugHash: p.plugHash })) };
+  }
+  return {
+    profile: { data: { characterIds: r.profile?.data?.characterIds ?? [] } },
+    characters: { data: characters },
+    characterEquipment: { data: equipment },
+    itemComponents: { sockets: { data: sockets } },
+  } as unknown as DestinyProfileResponse;
+}
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
