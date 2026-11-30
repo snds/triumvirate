@@ -8,7 +8,7 @@ import { getMembershipDataForCurrentUser } from 'bungie-api-ts/user';
 import { equipItem, equipItems, equipLoadout, getDestinyEntityDefinition, getProfile, getPublicMilestones, getVendors, insertSocketPlugFree, pullFromPostmaster, setItemLockState, snapshotLoadout, transferItem, updateLoadoutIdentifiers, type DestinyProfileResponse, type DestinyRecordDefinition, type DestinyVendorDefinition, type DestinyVendorGroupDefinition, type DestinyDestinationDefinition, type DestinyProgressionDefinition } from 'bungie-api-ts/destiny2';
 import Anthropic from '@anthropic-ai/sdk';
 import {
-  applyEquip, applyLock, applyPlug, applyStep, applyPullStack, planCollectPostmaster, appraise, cleanLoadout, planEquip, summarizeGameLoadouts, type ActionStep, type EquipPlan, appraiseCommunity, communityFor, topWeapons, authorizeUrl, planMove, rollOptions, cleanupCandidates, armorKeeps, cleanBuilds, type PopularBuild, farmTargets, decideCleanup, openPicks, planPull, queuedItems, reconcileCleanup, clearedSince, type CleanupAction, type GradeLookup, createHttpClient, exchangeCode, loadManifest, loadRecordTables, recordsScreen, exoticGaps, markDeepsight, suggestBuilds, itemOrnaments, hiddenVendorCategory, type RecordTables, needsRefresh, seasonSummary, trackedProgressions,
+  applyEquip, applyLock, applyPlug, applyStep, applyPullStack, planCollectPostmaster, appraise, cleanLoadout, planEquip, summarizeGameLoadouts, type ActionStep, type EquipPlan, appraiseCommunity, communityFor, topWeapons, authorizeUrl, planMove, rollOptions, cleanupCandidates, armorKeeps, cleanBuilds, type PopularBuild, farmTargets, decideCleanup, openPicks, planPull, queuedItems, reconcileCleanup, clearedSince, type CleanupAction, type GradeLookup, createHttpClient, exchangeCode, loadManifest, loadRecordTables, recordsScreen, exoticGaps, markDeepsight, suggestBuilds, itemOrnaments, hiddenVendorCategory, type RecordTables, needsRefresh, seasonSummary, trackedProgressions, artifactBoard,
   refreshTokens, buildSubclassIndex, withSubclassArt, cosmetics, thisWeek, weekHashes, weekModifierHashes, type EventCardDef, type ThisWeek, type WeekDefs, summarizeAccount, summarizeCharacters, summarizeProfile, vendorWeapons, type AppraisedItem, type VendorRow, type BungieConfig,
   type ManifestTables, type Tokens, type WishList, buildDigest, digestFacts, digestNotice, type Digest,
   applyWatchCheck, bungieUrl, cleanWantedPerks, findWatchHits, forgetWatch, watchNotice, GRADES, type Grade, type WatchState,
@@ -319,6 +319,24 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
       description: 'Lock or unlock one item (instance id) so it can\'t be dismantled by accident.',
       input_schema: { type: 'object', properties: { id: { type: 'string' }, locked: { type: 'boolean' } }, required: ['id', 'locked'], additionalProperties: false },
       run: (({ id, locked }: { id: string; locked: boolean }) => act('/api/lock', { instanceId: id, locked })) as McpTool['run'],
+    },
+    {
+      name: 'season_artifact',
+      description: 'The season pass rank, the seasonal artifact (power bonus, perk points earned), and every artifact perk by column for each character (or one character id): which perks are on, and which columns are unlocked. Bungie can\'t switch artifact perks from outside the game, so this is read-only.',
+      input_schema: { type: 'object', properties: { characterId: { type: 'string', description: 'Optional. A character id from inventory_summary.' } }, additionalProperties: false },
+      run: (async ({ characterId }: { characterId?: string }) => {
+        const t = await validTokens();
+        if (!t) throw new Error('Triumvirate isn\'t signed in to Bungie. Open the app and sign in first.');
+        const { snap } = await ready(t);
+        const { season, pass, artifact } = seasonSummary(snap.profile, manifest!);
+        const ids = Object.keys(snap.profile.characters?.data ?? {}).filter((id) => !characterId || id === characterId);
+        if (characterId && !ids.length) throw new Error('No character with that id.');
+        const characters = ids.map((id) => {
+          const ch = snap.profile.characters!.data![id]!;
+          return { id, className: ['Titan', 'Hunter', 'Warlock'][ch.classType] ?? 'Character', artifact: artifactBoard(snap.profile, manifest!, id) };
+        });
+        return { syncedAt: snap.syncedAt, season, pass, artifact, characters };
+      }) as McpTool['run'],
     },
   ];
   app.route('/', createMcp({

@@ -297,6 +297,37 @@ export function activeArtifactPerks(
   });
 }
 
+/** Every perk on one character's artifact, by column, with which are on and which columns are open. */
+export interface ArtifactBoard {
+  pointsUsed: number;
+  resetCount: number;
+  tiers: { tier: number; unlocked: boolean; pointsToUnlock: number; perks: (ArtifactPerk & { active: boolean })[] }[];
+}
+
+export function artifactBoard(
+  profile: DestinyProfileResponse, manifest: Pick<ManifestTables, 'items'>, characterId: string,
+): ArtifactBoard | undefined {
+  const art = profile.characterProgressions?.data?.[characterId]?.seasonalArtifact;
+  if (!art?.tiers) return undefined;
+  return {
+    pointsUsed: art.pointsUsed ?? 0,
+    resetCount: art.resetCount ?? 0,
+    tiers: art.tiers.map((t, i) => ({
+      tier: i + 1,
+      unlocked: !!t.isUnlocked,
+      pointsToUnlock: t.pointsToUnlock ?? 0,
+      // Hidden perks are placeholders Bungie hasn't revealed yet.
+      perks: t.items.filter((p) => p.isVisible !== false).map((p) => {
+        const d = manifest.items[p.itemHash]?.displayProperties;
+        return {
+          hash: p.itemHash, name: d?.name ?? 'Artifact perk', icon: bungieUrl(d?.icon),
+          ...(d?.description ? { description: d.description } : {}), active: !!p.isActive,
+        };
+      }),
+    })),
+  };
+}
+
 export function summarizeCharacters(
   profile: DestinyProfileResponse, manifest?: Pick<ManifestTables, 'stats'> & Partial<Pick<ManifestTables, 'items' | 'extras'>>,
   titles: Record<string, string> = {},

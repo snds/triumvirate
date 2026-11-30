@@ -107,7 +107,8 @@ Triumvirate is an MCP server at `/mcp`, so Claude can use your gear with your ow
 2. In Claude: Settings, Connectors, Add custom connector, paste `https://<your host>/mcp`.
 3. Claude opens the Allow page; choose Allow.
 
-Tools: the chat's read tools (inventory, search, item, cleanup, optimizer, subclass options) plus
+Tools: the chat's read tools (inventory, search, item, cleanup, optimizer, subclass options), `season_artifact`
+(season pass, artifact, and each character's artifact perks), plus
 `move_item`, `equip_items`, and `set_lock`. Nothing can dismantle. Only Claude's callback hosts may
 register (`claude.ai`, `claude.com`, and localhost for Claude Code). Tokens are stored hashed in
 `.data/mcp-auth.json`; access tokens last an hour, refresh tokens 90 days and rotate on use. Set
