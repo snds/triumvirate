@@ -1,32 +1,66 @@
-// The Records screen: titles (seals), the triumph tree, triumphs nearly done, and the ones you
-// track. Search uses the app's search box; "Hide completed" trims every tab.
+// The Records screen. One rail on the left is the only navigation: groups (Progress, Weapons,
+// Collections), then the list you're in, then that list's categories. The page head keeps a single
+// Show filter whose options fit the list (All / To do / Done for triumphs, All / Missing / Owned
+// for collections). On a narrow screen the rail moves into a sheet behind the list's name.
+// Search uses the app's search box.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { filterNodes, filterRecords } from '@triumvirate/core/browser';
+import { COSMETIC_KINDS, COSMETIC_LABEL, filterNodes, filterRecords, type Cosmetic, type CosmeticKind } from '@triumvirate/core/browser';
 import type { CharacterRow, ExoticGap, NodeView, RecordView, TitleView } from '@triumvirate/core';
-import { fetchRecords, trackRecord, type RecordsResponse } from '../api.ts';
+import { fetchCosmetics, fetchRecords, trackRecord, type RecordsResponse } from '../api.ts';
 import { timeAgo } from '../inventory.ts';
 import { usePref } from '../prefs.ts';
+import { Select, type SelectOption } from '../ui/Select.tsx';
+import { Sheet } from '../ui/Sheet.tsx';
 import { CharacterPicker } from './CharacterPicker.tsx';
-import { Tab as TabButton, TabList, TabPanel, Tabs } from '../ui/Tabs.tsx';
-import { CosmeticsTab } from './CosmeticsTab.tsx';
+import { CollectionGrid } from './CollectionGrid.tsx';
 import { Icon } from './Icon.tsx';
 import { PageHead } from './PageHead.tsx';
 import { Reveal, Sk } from './Skeleton.tsx';
 
-type Tab = 'titles' | 'triumphs' | 'nearly' | 'tracked' | 'catalysts' | 'patterns' | 'exotics' | 'cosmetics';
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'titles', label: 'Titles' },
-  { id: 'triumphs', label: 'Triumphs' },
-  { id: 'nearly', label: 'Nearly done' },
-  { id: 'tracked', label: 'Tracked' },
-  { id: 'catalysts', label: 'Catalysts' },
-  { id: 'patterns', label: 'Patterns' },
-  { id: 'exotics', label: 'Exotics' },
-  { id: 'cosmetics', label: 'Cosmetics' },
+type Dest = 'titles' | 'triumphs' | 'nearly' | 'tracked' | 'catalysts' | 'patterns' | 'exotics' | CosmeticKind;
+/** The rail's groups, in order. */
+const GROUPS: { label: string; dests: Dest[] }[] = [
+  { label: 'Progress', dests: ['titles', 'triumphs', 'nearly', 'tracked'] },
+  { label: 'Weapons', dests: ['catalysts', 'patterns', 'exotics'] },
+  { label: 'Collections', dests: [...COSMETIC_KINDS] },
 ];
+const LABEL: Record<Dest, string> = {
+  titles: 'Titles', triumphs: 'Triumphs', nearly: 'Nearly done', tracked: 'Tracked',
+  catalysts: 'Catalysts', patterns: 'Patterns', exotics: 'Missing exotics', ...COSMETIC_LABEL,
+};
+const DESTS = new Set<Dest>(GROUPS.flatMap((g) => g.dests));
+const isCollection = (d: Dest): d is CosmeticKind => (COSMETIC_KINDS as string[]).includes(d);
+
+/**
+ * The one filter. `open` reads "To do" on triumph lists and "Missing" on collections; `done` reads
+ * "Done" or "Owned". Patterns add "Has Deepsight". Lists where every row is the same state
+ * (Nearly done, Missing exotics) have no filter.
+ */
+type Show = 'all' | 'open' | 'done' | 'deepsight';
+const showOptions = (d: Dest): SelectOption<Show>[] => {
+  if (d === 'nearly' || d === 'exotics') return [];
+  if (isCollection(d)) return [{ value: 'all', label: 'All' }, { value: 'open', label: 'Missing' }, { value: 'done', label: 'Owned' }];
+  const base: SelectOption<Show>[] = [{ value: 'all', label: 'All' }, { value: 'open', label: 'To do' }, { value: 'done', label: 'Done' }];
+  return d === 'patterns' ? [...base, { value: 'deepsight', label: 'Has Deepsight' }] : base;
+};
 const CLASS_NAMES: Record<number, string> = { 0: 'Titan', 1: 'Hunter', 2: 'Warlock' };
 
 const pct = (progress: number, completion: number) => (completion > 0 ? Math.min(100, (progress / completion) * 100) : 0);
+const allRecords = (nodes: NodeView[]) => {
+  const out: RecordView[] = [];
+  const walk = (n: NodeView) => { out.push(...(n.records ?? [])); n.nodes?.forEach(walk); };
+  nodes.forEach(walk);
+  return out;
+};
+const doneOf = (records: RecordView[]) => `${records.filter((r) => r.complete).length}/${records.length}`;
+
+/** Keep only patterns with a Deepsight copy; recount each node from what's left. */
+const onlyDeepsight = (n: NodeView): NodeView | null => {
+  const records = (n.records ?? []).filter((r) => r.deepsight);
+  const nodes = (n.nodes ?? []).map(onlyDeepsight).filter((x): x is NodeView => !!x);
+  if (!records.length && !nodes.length) return null;
+  return { ...n, records: records.length ? records : undefined, nodes: nodes.length ? nodes : undefined };
+};
 
 export function RecordsView({ characters, characterId, onCharacter, query, onToast }: {
   characters: CharacterRow[];
@@ -39,14 +73,19 @@ export function RecordsView({ characters, characterId, onCharacter, query, onToa
   const [data, setData] = useState<RecordsResponse>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = usePref<Tab>('records.tab', 'titles');
-  const [hideComplete, setHideComplete] = usePref('records.hideComplete', false);
+  const [savedDest, setDest] = usePref<Dest>('records.dest', 'titles');
+  const dest: Dest = DESTS.has(savedDest) ? savedDest : 'titles';
+  const [shows, setShows] = usePref<Partial<Record<Dest, Show>>>('records.show', {});
   const [mine, setMine] = useState<Set<number>>(new Set());
   const [openTitle, setOpenTitle] = useState<number>();
-  const [category, setCategory] = useState<number>();
-  const [catalystType, setCatalystType] = useState<number>();
-  const [patternGroup, setPatternGroup] = useState<number>();
-  const [deepsightOnly, setDeepsightOnly] = usePref('records.deepsightOnly', false);
+  /** The category picked under each tree list (Triumphs, Catalysts, Patterns). */
+  const [category, setCategory] = useState<Partial<Record<Dest, number>>>({});
+  const [railOpen, setRailOpen] = useState(false);
+  const [cosmetics, setCosmetics] = useState<Cosmetic[]>();
+  const [cosmeticsError, setCosmeticsError] = useState<string>();
+
+  const options = showOptions(dest);
+  const show: Show = options.some((o) => o.value === shows[dest]) ? shows[dest]! : 'all';
 
   const load = useCallback(async (refresh = false) => {
     setBusy(true);
@@ -60,10 +99,12 @@ export function RecordsView({ characters, characterId, onCharacter, query, onToa
     } finally {
       setBusy(false);
     }
+    // Collections are account-wide: one pull feeds every collection count in the rail.
+    fetchCosmetics(refresh).then((r) => { setCosmetics(r.items); setCosmeticsError(undefined); }, (e: Error) => setCosmeticsError(e.message));
   }, [characterId]);
   useEffect(() => { void load(); }, [load]);
 
-  // Every record once, by hash, so a newly pinned one can show on the Tracked tab right away.
+  // Every record once, by hash, so a newly pinned one can show on the Tracked list right away.
   const byHash = useMemo(() => {
     const m = new Map<number, RecordView>();
     if (!data) return m;
@@ -84,7 +125,7 @@ export function RecordsView({ characters, characterId, onCharacter, query, onToa
     }
   }, [mine, onToast]);
 
-  const f = { hideComplete, query };
+  const f = { hideComplete: show === 'open', onlyComplete: show === 'done', query };
   const inGame = data?.tracked.filter((r) => r.trackedInGame) ?? [];
   const tracked = [...inGame, ...[...mine].map((h) => byHash.get(h)).filter((r): r is RecordView => !!r && !r.trackedInGame)];
   const character = characters.find((c) => c.id === (data?.characterId ?? characterId));
@@ -93,9 +134,59 @@ export function RecordsView({ characters, characterId, onCharacter, query, onToa
     <RecordCard key={r.hash} record={r} tracked={mine.has(r.hash)} onTrack={toggleTrack} withPath={withPath} />
   );
 
+  // The categories under a tree list, as the Show filter leaves them.
+  const trees = useMemo(() => {
+    if (!data) return {} as Partial<Record<Dest, { active: NodeView[]; legacy: NodeView[] }>>;
+    const patterns = show === 'deepsight' && dest === 'patterns' ? (data.patterns ?? []).map(onlyDeepsight).filter((x): x is NodeView => !!x) : data.patterns ?? [];
+    return {
+      triumphs: { active: filterNodes(data.triumphs, f), legacy: filterNodes(data.legacy, f) },
+      catalysts: { active: filterNodes(data.catalysts ?? [], f), legacy: [] },
+      patterns: { active: filterNodes(patterns, show === 'deepsight' ? { query } : f), legacy: [] },
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, show, dest, query]);
+
+  /** The count beside each list in the rail: done of total, or how many. */
+  const count = (d: Dest): string | undefined => {
+    if (isCollection(d)) {
+      if (!cosmetics) return undefined;
+      const all = cosmetics.filter((c) => c.kind === d);
+      return `${all.filter((c) => c.owned).length}/${all.length}`;
+    }
+    if (!data) return undefined;
+    switch (d) {
+      case 'titles': return `${data.titles.filter((t) => t.complete).length}/${data.titles.length}`;
+      case 'triumphs': return doneOf(allRecords(data.triumphs));
+      case 'catalysts': return doneOf(allRecords(data.catalysts ?? []));
+      case 'patterns': return doneOf(allRecords(data.patterns ?? []));
+      case 'nearly': return String(data.nearly.length);
+      case 'tracked': return tracked.length ? String(tracked.length) : undefined;
+      case 'exotics': return String(data.exotics?.length ?? 0);
+    }
+  };
+
+  const pick = (d: Dest, cat?: number) => {
+    setDest(d);
+    setOpenTitle(undefined);
+    if (cat !== undefined) setCategory((c) => ({ ...c, [d]: cat }));
+    setRailOpen(false);
+  };
+  const tree = trees[dest];
+  const treeNodes = tree ? [...tree.active, ...tree.legacy] : [];
+  const currentCat = treeNodes.find((n) => n.hash === category[dest]) ?? treeNodes[0];
+
+  const rail = (
+    <RecordsRail
+      dest={dest}
+      count={count}
+      tree={tree}
+      currentCat={currentCat?.hash}
+      onPick={pick}
+    />
+  );
+
   return (
     <section className="records" aria-label="Records">
-      <Tabs value={tab} onChange={(t) => { setTab(t); setOpenTitle(undefined); }}>
       <PageHead>
       <header className="records__header">
         <div className="page-head__titles">
@@ -103,7 +194,7 @@ export function RecordsView({ characters, characterId, onCharacter, query, onToa
           <p className="muted records__lede page-head__lede">
             {data
               ? <>Triumph score <strong className="records__score">{data.score.active.toLocaleString()}</strong>{data.score.legacy ? ` · legacy ${data.score.legacy.toLocaleString()}` : ''}. Checked {timeAgo(data.fetchedAt)}{character ? `, as your ${character.className}` : ''}.</>
-              : 'Titles, triumphs, and what you\'re closest to finishing.'}
+              : 'Titles, triumphs, collections, and what you\'re closest to finishing.'}
           </p>
         </div>
         {characters.length > 1 && (
@@ -112,18 +203,23 @@ export function RecordsView({ characters, characterId, onCharacter, query, onToa
       </header>
 
       <div className="records__tools">
-        <TabList label="Records section" className="segmented">
-          {TABS.map((t) => (
-            <TabButton key={t.id} id={t.id} className="segmented__option">
-              {t.label}
-              {t.id === 'tracked' && tracked.length > 0 && <span className="muted"> {tracked.length}</span>}
-            </TabButton>
-          ))}
-        </TabList>
-        <button className={`chip${hideComplete ? ' is-selected' : ''}`} aria-pressed={hideComplete} onClick={() => setHideComplete((v) => !v)}>
-          <Icon name="checkCircle" /> Hide completed
+        {/* Wide: the list's name. Narrow: the same name opens the rail in a sheet. */}
+        <h3 className="records__dest">{LABEL[dest]}</h3>
+        <button className="records__dest-button" onClick={() => setRailOpen(true)} aria-haspopup="dialog">
+          {LABEL[dest]}{currentCat && dest !== 'titles' ? <span className="muted"> · {currentCat.name}</span> : null} <Icon name="chevronDown" />
         </button>
-        <button className={`icon-button${busy ? ' is-busy' : ''}`} onClick={() => void load(true)} disabled={busy} aria-label="Check records again" title="Check records again">
+        {options.length > 0 && (
+          <Select
+            className="records__show"
+            label="Show"
+            labelClassName="records__show-label"
+            triggerClassName="select__trigger optimizer__select records__show-trigger"
+            value={show}
+            options={options}
+            onChange={(v) => setShows((s) => ({ ...s, [dest]: v }))}
+          />
+        )}
+        <button className={`icon-button records__refresh${busy ? ' is-busy' : ''}`} onClick={() => void load(true)} disabled={busy} aria-label="Check records again" title="Check records again">
           <Icon name="refresh" />
         </button>
       </div>
@@ -131,110 +227,110 @@ export function RecordsView({ characters, characterId, onCharacter, query, onToa
 
       {error && <p className="records__error" role="alert"><Icon name="warning" /> {error}</p>}
 
-      <TabPanel id={tab}>
-      <Reveal loading={!shownFor && !error} skeleton={<RecordsSkeleton />} label="Loading records">
-        {data && tab === 'titles' && (
-          openTitle !== undefined && data.titles.find((t) => t.hash === openTitle)
-            ? <TitleDetail title={data.titles.find((t) => t.hash === openTitle)!} onBack={() => setOpenTitle(undefined)}>
-              <RecordList records={filterRecords(data.titles.find((t) => t.hash === openTitle)!.records, f)} card={card} empty="Nothing left here." />
-            </TitleDetail>
-            : <Titles titles={data.titles} hideComplete={hideComplete} query={query} onOpen={setOpenTitle} />
+      <div className="records__layout">
+        <nav className="records__rail" aria-label="Records lists">{rail}</nav>
+        {railOpen && <Sheet title="Records" onClose={() => setRailOpen(false)} className="records-rail-sheet"><nav aria-label="Records lists">{rail}</nav></Sheet>}
+
+        <div className="records__body" aria-label={LABEL[dest]} role="region">
+        {isCollection(dest) ? (
+          <CollectionGrid list={cosmetics} error={cosmeticsError} kind={dest} own={show === 'open' ? 'missing' : show === 'done' ? 'owned' : 'all'} query={query} />
+        ) : (
+        <Reveal loading={!shownFor && !error} skeleton={<RecordsSkeleton />} label="Loading records">
+          {data && dest === 'titles' && (
+            openTitle !== undefined && data.titles.find((t) => t.hash === openTitle)
+              ? <TitleDetail title={data.titles.find((t) => t.hash === openTitle)!} onBack={() => setOpenTitle(undefined)}>
+                <RecordList records={filterRecords(data.titles.find((t) => t.hash === openTitle)!.records, f)} card={card} empty="Nothing left here." />
+              </TitleDetail>
+              : <Titles titles={data.titles} show={show} query={query} onOpen={setOpenTitle} />
+          )}
+          {data && dest === 'patterns' && <PatternsSummary groups={data.patterns ?? []} />}
+          {data && tree && (currentCat
+            ? <NodeBody node={currentCat} depth={0} card={card} />
+            : <p className="empty">{dest === 'patterns' && show === 'deepsight' ? 'No Deepsight weapons waiting.' : 'Nothing matches.'}</p>)}
+          {data && dest === 'exotics' && <Exotics gaps={data.exotics ?? []} query={query} />}
+          {data && dest === 'nearly' && (
+            <>
+              <p className="muted records__hint">Triumphs at least three-quarters done, closest first.</p>
+              <RecordList records={filterRecords(data.nearly, f)} card={(r) => card(r, true)} empty="Nothing is that close right now." />
+            </>
+          )}
+          {data && dest === 'tracked' && (
+            <>
+              <p className="muted records__hint">Pin a triumph to keep it here. The one you track in game shows too.</p>
+              <RecordList records={filterRecords(tracked, f)} card={(r) => card(r, true)} empty="Nothing tracked yet." />
+            </>
+          )}
+        </Reveal>
         )}
-        {data && tab === 'triumphs' && (
-          <Triumphs
-            active={filterNodes(data.triumphs, f)}
-            legacy={filterNodes(data.legacy, f)}
-            selected={category}
-            onSelect={setCategory}
-            card={card}
-          />
-        )}
-        {data && tab === 'catalysts' && (
-          <Triumphs active={filterNodes(data.catalysts ?? [], f)} legacy={[]} selected={catalystType} onSelect={setCatalystType} card={card} />
-        )}
-        {data && tab === 'patterns' && (
-          <Patterns
-            groups={data.patterns ?? []}
-            filters={f}
-            deepsightOnly={deepsightOnly}
-            onDeepsightOnly={setDeepsightOnly}
-            selected={patternGroup}
-            onSelect={setPatternGroup}
-            card={card}
-          />
-        )}
-        {data && tab === 'exotics' && <Exotics gaps={data.exotics ?? []} query={query} />}
-        {data && tab === 'cosmetics' && <CosmeticsTab query={query} />}
-        {data && tab === 'nearly' && (
-          <>
-            <p className="muted records__hint">Triumphs at least three-quarters done, closest first.</p>
-            <RecordList records={filterRecords(data.nearly, f)} card={(r) => card(r, true)} empty="Nothing is that close right now." />
-          </>
-        )}
-        {data && tab === 'tracked' && (
-          <>
-            <p className="muted records__hint">Pin a triumph to keep it here. The one you track in game shows too.</p>
-            <RecordList records={filterRecords(tracked, f)} card={(r) => card(r, true)} empty="Nothing tracked yet." />
-          </>
-        )}
-      </Reveal>
-      </TabPanel>
-      </Tabs>
+        </div>
+      </div>
     </section>
   );
 }
 
 /**
- * Weapon patterns by ammo type. The summary counts what you can shape now and the Deepsight
- * copies you hold, and "Has Deepsight" narrows the tree to patterns you can progress today.
+ * The rail: group labels, each list with its count, and under the list you're in, its categories
+ * (Triumphs, Catalysts, Patterns). The same component fills the narrow screen's sheet.
  */
-function Patterns({ groups, filters, deepsightOnly, onDeepsightOnly, selected, onSelect, card }: {
-  groups: NodeView[];
-  filters: { hideComplete: boolean; query: string };
-  deepsightOnly: boolean;
-  onDeepsightOnly: (v: boolean) => void;
-  selected?: number;
-  onSelect: (hash: number | undefined) => void;
-  card: (r: RecordView) => React.ReactNode;
+function RecordsRail({ dest, count, tree, currentCat, onPick }: {
+  dest: Dest;
+  count: (d: Dest) => string | undefined;
+  tree?: { active: NodeView[]; legacy: NodeView[] };
+  currentCat?: number;
+  onPick: (d: Dest, cat?: number) => void;
 }) {
-  const all: RecordView[] = [];
-  const walk = (n: NodeView) => { all.push(...(n.records ?? [])); n.nodes?.forEach(walk); };
-  groups.forEach(walk);
+  const cat = (n: NodeView) => (
+    <button key={n.hash} className={`records-rail__cat${n.hash === currentCat ? ' is-selected' : ''}`} aria-current={n.hash === currentCat || undefined} onClick={() => onPick(dest, n.hash)}>
+      <span className="records-rail__name">{n.name}</span>
+      <span className="records-rail__count">{n.progress}/{n.completion}</span>
+    </button>
+  );
+  return (
+    <div className="records-rail">
+      {GROUPS.map((g) => (
+        <div key={g.label} className="records-rail__group" role="group" aria-label={g.label}>
+          <span className="records-rail__label" aria-hidden>{g.label}</span>
+          {g.dests.map((d) => {
+            const n = count(d);
+            return (
+              <div key={d} className="records-rail__entry">
+                <button className={`records-rail__item${d === dest ? ' is-selected' : ''}`} aria-current={d === dest ? 'page' : undefined} onClick={() => onPick(d)}>
+                  <span className="records-rail__name">{LABEL[d]}</span>
+                  {n && <span className="records-rail__count">{n}</span>}
+                </button>
+                {d === dest && tree && tree.active.length + tree.legacy.length > 1 && (
+                  <div className="records-rail__cats">
+                    {tree.active.map(cat)}
+                    {tree.legacy.length > 0 && <span className="records-rail__sublabel">Legacy</span>}
+                    {tree.legacy.map(cat)}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Patterns: what you can shape now, and the Deepsight copies you hold ("Has Deepsight" in Show narrows to them). */
+function PatternsSummary({ groups }: { groups: NodeView[] }) {
+  const all = allRecords(groups);
   if (!all.length) return <p className="empty">No weapon patterns to show.</p>;
   const ready = all.filter((r) => r.complete).length;
   const withCopies = all.filter((r) => r.deepsight);
   const copies = withCopies.reduce((n, r) => n + (r.deepsight ?? 0), 0);
-  // Keep only patterns with a Deepsight copy; recount each node from what's left.
-  const onlyDeepsight = (n: NodeView): NodeView | null => {
-    const records = (n.records ?? []).filter((r) => r.deepsight);
-    const nodes = (n.nodes ?? []).map(onlyDeepsight).filter((x): x is NodeView => !!x);
-    if (!records.length && !nodes.length) return null;
-    return { ...n, records: records.length ? records : undefined, nodes: nodes.length ? nodes : undefined };
-  };
-  const shown = filterNodes(deepsightOnly ? groups.map(onlyDeepsight).filter((x): x is NodeView => !!x) : groups, filters);
   return (
-    <>
-      <div className="patterns__summary">
-        <p className="muted records__hint">
-          <strong>{ready}</strong> of {all.length} patterns ready to shape.
-          {copies > 0
-            ? <> You hold <strong>{copies}</strong> Deepsight {copies === 1 ? 'weapon' : 'weapons'} for {withCopies.length} {withCopies.length === 1 ? 'pattern' : 'patterns'}.</>
-            : ' No Deepsight weapons waiting.'}
-        </p>
-        {copies > 0 && (
-          <button className={`chip${deepsightOnly ? ' is-selected' : ''}`} aria-pressed={deepsightOnly} onClick={() => onDeepsightOnly(!deepsightOnly)}>
-            <Icon name="deepsight" /> Has Deepsight
-          </button>
-        )}
-      </div>
-      {shown.length
-        ? <Triumphs active={shown} legacy={[]} selected={selected} onSelect={onSelect} card={card} />
-        : <p className="empty">No patterns match.</p>}
-    </>
+    <p className="muted records__hint">
+      <strong>{ready}</strong> of {all.length} patterns ready to shape.
+      {copies > 0
+        ? <> You hold <strong>{copies}</strong> Deepsight {copies === 1 ? 'weapon' : 'weapons'} for {withCopies.length} {withCopies.length === 1 ? 'pattern' : 'patterns'}.</>
+        : ' No Deepsight weapons waiting.'}
+    </p>
   );
 }
 
-/** Exotics you haven't picked up, weapons first, then armor by class, each with where it comes from. */
 function Exotics({ gaps, query }: { gaps: ExoticGap[]; query: string }) {
   const q = query.trim().toLowerCase();
   const shown = gaps.filter((g) => !q || `${g.name} ${g.type ?? ''} ${g.source ?? ''}`.toLowerCase().includes(q));
@@ -275,9 +371,9 @@ function RecordList({ records, card, empty }: { records: RecordView[]; card: (r:
   return <ul className="record-grid">{records.map((r) => <li key={r.hash}>{card(r)}</li>)}</ul>;
 }
 
-function Titles({ titles, hideComplete, query, onOpen }: { titles: TitleView[]; hideComplete: boolean; query: string; onOpen: (hash: number) => void }) {
+function Titles({ titles, show, query, onOpen }: { titles: TitleView[]; show: Show; query: string; onOpen: (hash: number) => void }) {
   const q = query.trim().toLowerCase();
-  const shown = titles.filter((t) => !(hideComplete && t.complete) && (!q || `${t.title} ${t.name} ${t.description ?? ''}`.toLowerCase().includes(q)));
+  const shown = titles.filter((t) => !(show === 'open' && t.complete) && !(show === 'done' && !t.complete) && (!q || `${t.title} ${t.name} ${t.description ?? ''}`.toLowerCase().includes(q)));
   const groups = [
     { label: 'Titles', list: shown.filter((t) => !t.legacy) },
     { label: 'Legacy titles', list: shown.filter((t) => t.legacy) },
@@ -334,45 +430,6 @@ function TitleDetail({ title: t, onBack, children }: { title: TitleView; onBack:
 }
 
 /** A category list beside its contents; on a narrow screen, one or the other. */
-function Triumphs({ active, legacy, selected, onSelect, card }: {
-  active: NodeView[];
-  legacy: NodeView[];
-  selected?: number;
-  onSelect: (hash: number | undefined) => void;
-  card: (r: RecordView) => React.ReactNode;
-}) {
-  const all = [...active, ...legacy];
-  const picked = all.find((n) => n.hash === selected);
-  // A wide screen shows the first category until you pick one; a narrow one shows the list first.
-  const current = picked ?? all[0];
-  if (!all.length) return <p className="empty">No triumphs match.</p>;
-  const item = (n: NodeView) => (
-    <button key={n.hash} className={`records-cat${n.hash === current?.hash ? ' is-selected' : ''}`} aria-current={n.hash === current?.hash || undefined} onClick={() => onSelect(n.hash)}>
-      {n.icon ? <img src={n.icon} alt="" /> : <Icon name="records" />}
-      <span className="records-cat__name">{n.name}</span>
-      <span className="records-cat__count">{n.progress}/{n.completion}</span>
-      <span className="rec-bar records-cat__bar" aria-hidden><span style={{ width: `${pct(n.progress, n.completion)}%` }} /></span>
-    </button>
-  );
-  return (
-    <div className={`records-tree${picked ? ' has-selection' : ''}`}>
-      <nav className="records-tree__list" aria-label="Triumph categories">
-        {active.map(item)}
-        {legacy.length > 0 && <span className="records-tree__label">Legacy</span>}
-        {legacy.map(item)}
-      </nav>
-      <div className="records-tree__body">
-        {current && (
-          <>
-            <button className="button records-tree__back" onClick={() => onSelect(undefined)}><Icon name="back" /> Categories</button>
-            <NodeBody node={current} depth={0} card={card} />
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
 function NodeBody({ node, depth, card }: { node: NodeView; depth: number; card: (r: RecordView) => React.ReactNode }) {
   const H = depth === 0 ? 'h3' : 'h4';
   return (

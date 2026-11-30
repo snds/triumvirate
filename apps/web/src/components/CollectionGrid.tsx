@@ -1,58 +1,36 @@
-// Records › Cosmetics: Ghost shells, ships, sparrows, and shaders, owned or missing. Filter by
-// kind and ownership (the app's search box matches name and source), then a tile grid that loads
-// a page at a time. Selecting a tile shows its studio render: in a panel beside the grid on wide
-// screens, in a sheet on phones. Renders are ~200 KB, so only the selected one loads.
+// Records › Collections: one kind's tile grid (Ghost shells, ships, sparrows, shaders), owned or
+// missing. Records picks the kind (its rail) and the Show filter; the app's search box matches
+// name and source. The grid loads a page at a time. Selecting a tile shows its studio render: in
+// a panel beside the grid on wide screens, in a sheet on phones. Renders are ~200 KB, so only the selected one loads.
 import { useEffect, useMemo, useState } from 'react';
-import { COSMETIC_KINDS, COSMETIC_LABEL, type Cosmetic, type CosmeticKind } from '@triumvirate/core/browser';
-import { fetchCosmetics } from '../api.ts';
+import { COSMETIC_LABEL, type Cosmetic, type CosmeticKind } from '@triumvirate/core/browser';
 import { SIDE_PANEL_QUERY, useMediaQuery } from '../media.ts';
-import { usePref } from '../prefs.ts';
-import { Segment, Segmented } from '../ui/Segmented.tsx';
 import { Sheet } from '../ui/Sheet.tsx';
 import { Icon } from './Icon.tsx';
 import { Sk } from './Skeleton.tsx';
 
-type Own = 'all' | 'missing' | 'owned';
+export type Own = 'all' | 'missing' | 'owned';
 /** Tiles per page; "Show more" adds another page. Keeps the DOM small with ~600 shells. */
 const PAGE = 60;
 const KIND_NOUN: Record<CosmeticKind, string> = { ghost: 'Ghost shell', ship: 'Ship', sparrow: 'Sparrow', shader: 'Shader' };
 
-export function CosmeticsTab({ query }: { query: string }) {
-  const [list, setList] = useState<Cosmetic[]>();
-  const [error, setError] = useState<string>();
-  const [kind, setKind] = usePref<CosmeticKind>('records.cosmetics.kind', 'ghost');
-  const [own, setOwn] = usePref<Own>('records.cosmetics.own', 'all');
+/** The collection grid for one kind. Records owns the list, the kind (its rail), and the Show filter. */
+export function CollectionGrid({ list, error, kind, own, query }: { list?: Cosmetic[]; error?: string; kind: CosmeticKind; own: Own; query: string }) {
   const [limit, setLimit] = useState(PAGE);
   const [picked, setPicked] = useState<Cosmetic>();
   const wide = useMediaQuery(SIDE_PANEL_QUERY);
 
-  useEffect(() => { fetchCosmetics().then((r) => setList(r.items), (e: Error) => setError(e.message)); }, []);
-  useEffect(() => { setLimit(PAGE); }, [kind, own, query]);
+  useEffect(() => { setLimit(PAGE); setPicked(undefined); }, [kind]);
+  useEffect(() => { setLimit(PAGE); }, [own, query]);
 
   const q = query.trim().toLowerCase();
   const ofKind = useMemo(() => (list ?? []).filter((c) => c.kind === kind), [list, kind]);
   const shown = ofKind.filter((c) => (own === 'all' || (own === 'owned') === c.owned) && (!q || `${c.name} ${c.source ?? ''}`.toLowerCase().includes(q)));
-  const counts = (k: CosmeticKind) => {
-    const all = (list ?? []).filter((c) => c.kind === k);
-    return `${all.filter((c) => c.owned).length}/${all.length}`;
-  };
 
   if (error) return <p className="records__error" role="alert"><Icon name="warning" /> {error}</p>;
   return (
     <div className={`cosmetics${wide && picked ? ' has-panel' : ''}`}>
       <div className="cosmetics__main">
-        <div className="cosmetics__filters">
-          <Segmented label="Kind" value={kind} onChange={(k) => { setKind(k); setPicked(undefined); }}>
-            {COSMETIC_KINDS.map((k) => (
-              <Segment key={k} id={k}>{COSMETIC_LABEL[k]}{list && <span className="muted"> {counts(k)}</span>}</Segment>
-            ))}
-          </Segmented>
-          <Segmented label="Show" value={own} onChange={setOwn}>
-            <Segment id="all">All</Segment>
-            <Segment id="missing">Missing</Segment>
-            <Segment id="owned">Owned</Segment>
-          </Segmented>
-        </div>
         {!list ? (
           <ul className="cosmetic-grid" aria-busy>{Array.from({ length: 12 }, (_, n) => <li key={n} className="cosmetic cosmetic--ghost"><Sk kind="block" /></li>)}</ul>
         ) : shown.length === 0 ? (

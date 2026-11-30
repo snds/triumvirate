@@ -2673,8 +2673,21 @@ button, a, label, summary, select, [role='button'] { touch-action: manipulation;
 .records__lede { margin: var(--space-0-5) 0 0; font-size: var(--font-size-12); }
 .records__score { color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .records__picker { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(120px, 1fr); gap: var(--target-gap); }
-.records__tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); }
-.records__tools .icon-button { margin-left: auto; }
+.records__tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+/* The list's name: a heading beside the rail; a button that opens the rail in a sheet when there's no rail. */
+.records__dest { margin: 0; font-size: var(--font-size-16); }
+.records__dest-button {
+  display: none; align-items: center; gap: var(--space-1); min-height: var(--control-size); min-width: 0;
+  padding: 0 var(--space-2) 0 0; border: 0; background: none; color: var(--text-primary);
+  font: inherit; font-size: var(--font-size-16); font-weight: var(--font-weight-semibold); cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.records__dest-button .icon { flex: none; color: var(--text-muted); }
+.records__show { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }
+.records__show-label { font-size: var(--font-size-13); color: var(--text-muted); }
+.records__show-trigger { width: auto; min-width: var(--records-show-width); font-size: var(--font-size-13); }
+.records__refresh { flex: none; }
+.records__tools:not(:has(.records__show)) .records__refresh { margin-left: auto; }
 .records__error { display: flex; align-items: center; gap: var(--space-2); color: var(--danger); }
 .records__hint { margin: 0 0 var(--space-3); font-size: var(--font-size-13); }
 .records__section { display: grid; gap: var(--space-3); margin-bottom: var(--space-6); }
@@ -2710,31 +2723,47 @@ li.title-card { cursor: default; }
 .title-card__chevron { flex: none; color: var(--text-muted); }
 
 .title-detail { display: grid; gap: var(--space-4); }
-.title-detail__back, .records-tree__back { justify-self: start; }
+.title-detail__back { justify-self: start; }
 .title-detail__head { display: flex; gap: var(--space-4); align-items: center; }
 .title-detail__text { flex: 1; min-width: 0; display: grid; gap: var(--space-1); }
 .title-detail__text h3 { margin: 0; font-size: var(--font-size-24); }
 .title-detail__text p { margin: 0; max-width: 70ch; }
 .title-detail__progress { display: grid; gap: var(--space-1); max-width: 420px; font-size: var(--font-size-13); }
 
-.records-tree { display: grid; grid-template-columns: var(--records-rail-width) minmax(0, 1fr); gap: var(--space-6); align-items: start; }
-.records-tree__list {
-  position: sticky; top: calc(var(--page-head-height, 0px) + var(--space-4)); display: grid; gap: var(--space-0-5);
+/* The page's one navigation: group labels, lists with counts, and the open list's categories.
+   Sticky beside the content, below the page head. */
+.records__layout { display: grid; grid-template-columns: var(--records-rail-width) minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+.records__rail {
+  position: sticky; top: calc(var(--page-head-height, 0px) + var(--space-4));
   max-height: calc(100dvh - var(--topbar-height) - var(--page-head-height, 0px) - var(--space-6)); overflow-y: auto;
+  scrollbar-width: thin;
 }
-.records-tree__label { padding: var(--space-3) var(--space-2) var(--space-1); font-size: var(--font-size-11); font-weight: var(--font-weight-bold); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--text-muted); }
-.records-tree__back { display: none; }
-.records-cat {
-  display: grid; grid-template-columns: var(--size-28) minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-2);
-  padding: var(--space-2); border: 0; border-radius: var(--radius-sm); background: none;
-  color: var(--text-secondary); font: inherit; font-size: var(--font-size-13); text-align: left; cursor: pointer;
+.records__body { display: grid; gap: var(--space-3); min-width: 0; }
+.records-rail { display: grid; gap: var(--space-4); }
+.records-rail__group { display: grid; gap: var(--space-0-5); }
+.records-rail__label, .records-rail__sublabel {
+  padding: 0 var(--space-2) var(--space-1); font-size: var(--font-size-11); font-weight: var(--font-weight-bold);
+  letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--text-muted);
 }
-.records-cat:hover { background: var(--surface-hover); color: var(--text-primary); }
-.records-cat.is-selected { background: var(--surface-raised); color: var(--text-primary); box-shadow: inset 2px 0 0 var(--accent); }
-.records-cat img, .records-cat > .icon { grid-row: span 2; width: var(--size-28); height: var(--size-28); object-fit: contain; font-size: var(--font-size-24); }
-.records-cat__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.records-cat__count { font-size: var(--font-size-12); font-variant-numeric: tabular-nums; color: var(--text-muted); }
-.records-cat__bar { grid-column: 2 / -1; }
+.records-rail__sublabel { padding-top: var(--space-2); }
+.records-rail__item, .records-rail__cat {
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); width: 100%;
+  min-height: var(--records-rail-item-height); padding: var(--space-1) var(--space-2);
+  border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-secondary);
+  font: inherit; font-size: var(--font-size-13); text-align: left; cursor: pointer;
+}
+.records-rail__item:hover, .records-rail__cat:hover { background: var(--surface-hover); color: var(--text-primary); }
+.records-rail__item:focus-visible, .records-rail__cat:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.records-rail__item.is-selected { background: var(--surface-raised); color: var(--text-primary); font-weight: var(--font-weight-semibold); box-shadow: inset 2px 0 0 var(--accent); }
+/* The open list's categories hang off it on a hairline, one step in. */
+.records-rail__cats { display: grid; gap: 1px; margin: var(--space-0-5) 0 var(--space-1) var(--space-3); padding-left: var(--space-1); border-left: 1px solid var(--border-subtle); }
+.records-rail__cat { font-size: var(--font-size-12); min-height: var(--records-rail-cat-height); }
+.records-rail__cat.is-selected { color: var(--accent-text); background: var(--surface-raised); }
+.records-rail__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.records-rail__count { flex: none; font-size: var(--font-size-12); font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.records-rail-sheet .records-rail__item, .records-rail-sheet .records-rail__cat { min-height: var(--control-size); }
+/* The sheet is already the raised surface, so the open list steps up one more. */
+.records-rail-sheet .records-rail__item.is-selected, .records-rail-sheet .records-rail__cat.is-selected { background: var(--surface-hover); }
 
 .records-node { display: grid; gap: var(--space-3); }
 .records-node + .records-node, .record-grid + .records-node { margin-top: var(--space-3); }
@@ -2768,27 +2797,18 @@ li.title-card { cursor: default; }
 .record__ingame .icon { font-size: var(--font-size-14); }
 .record__deepsight { display: inline-flex; align-items: center; gap: 3px; color: var(--deepsight); }
 .record__deepsight .icon { font-size: var(--font-size-14); }
-.patterns__summary { margin-bottom: var(--space-3); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
-.patterns__summary .records__hint { margin: 0; }
 .record__pin { position: absolute; top: var(--space-1); right: var(--space-1); color: var(--text-muted); }
 .record__pin.is-active { color: var(--accent); }
 
 @container records (max-width: 760px) {
-  .records-tree { grid-template-columns: minmax(0, 1fr); }
-  .records-tree__list { position: static; max-height: none; }
-  /* Narrow: the category list, or one category with a way back. */
-  .records-tree.has-selection .records-tree__list { display: none; }
-  .records-tree:not(.has-selection) .records-tree__body { display: none; }
-  .records-tree__back { display: inline-flex; }
+  /* No room for the rail: the list's name opens it in a sheet. */
+  .records__layout { grid-template-columns: minmax(0, 1fr); }
+  .records__rail, .records__dest { display: none; }
+  .records__dest-button { display: inline-flex; }
 }
 @container records (max-width: 560px) {
   .records__header { flex-direction: column; align-items: stretch; }
-  /* Six sections don't fit a phone's width: the row scrolls sideways instead of squeezing. */
-  .records__tools .segmented { width: 100%; overflow-x: auto; scrollbar-width: none; }
-  .records__tools .segmented::-webkit-scrollbar { display: none; }
-  .records__tools .segmented__option { flex: none; padding-inline: var(--space-3); white-space: nowrap; }
 }
-.records-tree__body { display: grid; gap: var(--space-3); min-width: 0; }
 
 /* Missing exotics: a tile with its name, type, and where it drops. */
 .exotic-grid { display: grid; gap: var(--space-2); grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--record-card-min)), 1fr)); margin: 0; padding: 0; list-style: none; }
@@ -2917,8 +2937,6 @@ li.title-card { cursor: default; }
 .cosmetics { display: grid; gap: var(--space-4); align-items: start; }
 .cosmetics.has-panel { grid-template-columns: minmax(0, 1fr) var(--cosmetic-panel-width); }
 .cosmetics__main { display: grid; gap: var(--space-3); min-width: 0; }
-.cosmetics__filters { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.cosmetics__filters .segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .cosmetic-grid { display: grid; gap: var(--space-2); grid-template-columns: repeat(auto-fill, minmax(var(--cosmetic-tile-min), 1fr)); margin: 0; padding: 0; list-style: none; }
 .cosmetic {
   --cosmetic-tier: var(--tier-common);
