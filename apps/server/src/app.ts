@@ -776,13 +776,13 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
     });
   });
   /**
-   * Cosmetics tab: ghosts, ships, sparrows, and shaders from collections. Shares the Records
-   * screen's 5-minute profile pull; about 2,000 rows, so the web app asks only when the tab opens.
+   * Records' collections: armor, ornaments, ghosts, ships, sparrows, and shaders. Shares the
+   * Records screen's 5-minute profile pull.
    */
   app.get('/api/cosmetics', async (c) => {
     const t = await validTokens();
     if (!t) return c.json({ signedIn: false }, 401);
-    const { http } = await ready(t);
+    const { http, snap } = await ready(t);
     if (!current || !manifest) return c.json({ error: 'Load your inventory first.' }, 409);
     const key = `${current.membershipId}.${manifest.version}`;
     let hit = recordScreens.get(current.membershipId);
@@ -794,7 +794,8 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
     const p = hit.profile;
     // Cosmetics are account-wide, but a few sit in character collections; merge every character's.
     const collectibles = Object.assign({}, ...Object.values(p.characterCollectibles?.data ?? {}).map((x) => x.collectibles ?? {}), p.profileCollectibles?.data?.collectibles ?? {});
-    return c.json({ items: cosmetics(manifest, collectibles), fetchedAt: new Date(hit.at).toISOString() });
+    // Ornaments mostly unlock through plug sets, which the inventory snapshot already holds.
+    return c.json({ items: cosmetics(manifest, collectibles, snap.profile as never), fetchedAt: new Date(hit.at).toISOString() });
   });
 
   /** Tracks or untracks a triumph here (the game's own tracked triumph is separate). */

@@ -5,7 +5,7 @@
 // for collections). On a narrow screen the rail moves into a sheet behind the list's name.
 // Search uses the app's search box.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { COSMETIC_KINDS, COSMETIC_LABEL, filterNodes, filterRecords, type Cosmetic, type CosmeticKind, type SeasonOption } from '@triumvirate/core/browser';
+import { CLASS_KINDS, COSMETIC_KINDS, COSMETIC_LABEL, filterNodes, filterRecords, type Cosmetic, type CosmeticKind, type SeasonOption } from '@triumvirate/core/browser';
 import type { CharacterRow, ExoticGap, NodeView, RecordView, TitleView } from '@triumvirate/core';
 import { fetchCosmetics, fetchRecords, trackRecord, type RecordsResponse } from '../api.ts';
 import { timeAgo } from '../inventory.ts';
@@ -165,7 +165,10 @@ export function RecordsView({ characters, characterId, onCharacter, query, onToa
     nearly: data.nearly.filter((r) => inSeason(season, r.season)),
     exotics: (data.exotics ?? []).filter((g) => inSeason(season, g.season)),
   }, [data, season]);
-  const seasonalCosmetics = useMemo(() => cosmetics?.filter((c) => inSeason(season, c.season)), [cosmetics, season]);
+  // Armor and armor ornaments follow the selected character's class; the rest are account-wide.
+  const classType = characters.find((c) => c.id === characterId)?.classType;
+  const seasonalCosmetics = useMemo(() => cosmetics?.filter((c) => inSeason(season, c.season)
+    && (!CLASS_KINDS.has(c.kind) || classType === undefined || c.classType === 3 || c.classType === classType)), [cosmetics, season, classType]);
   const character = characters.find((c) => c.id === (data?.characterId ?? characterId));
   const shownFor = data && (!data.characterId || data.characterId === characterId || !characterId);
   const card = (r: RecordView, withPath = false) => (
