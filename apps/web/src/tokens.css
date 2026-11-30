@@ -408,6 +408,19 @@
   --activity-casual: var(--use-pve);
   --roll-perk-size: 36px;
   --roll-rail-width: 240px;
+  /* Page head: each page's title block, sticky at the top of the scroll area. Once stuck it
+     condenses (smaller title, shorter character tabs, lede folded away) over a surface and divider.
+     Under the top bar (5) so its menus open over it; over tiles and their badges (up to 3). */
+  --page-head-surface: var(--surface-page);
+  --page-head-divider: var(--border-subtle);
+  --page-head-gap: var(--space-4);
+  --page-head-stuck-padding: var(--space-2);
+  --page-head-title-stuck: var(--font-size-16);
+  --page-head-tab-stuck-height: var(--size-40);
+  --page-head-z: 4;
+  /* Back to top: a small glass button that shows after a screen of scrolling. Beside the chat
+     button on desktop, above the tab bar's search button on phone. */
+  --back-to-top-size: var(--size-40);
 
   /* Phone chrome: the bottom tab bar, the store switcher above the inventory, and bottom sheets. */
   --tabbar-height: var(--size-60);
@@ -590,6 +603,8 @@
     /* 16px stops iOS Safari from zooming the page when a text field is focused. */
     --input-font-size: var(--font-size-16);
     --roll-perk-size: var(--size-40);
+    --page-head-tab-stuck-height: var(--size-44);
+    --back-to-top-size: var(--size-44);
   }
 }
 @media (max-width: 640px) {

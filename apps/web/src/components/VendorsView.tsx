@@ -9,6 +9,7 @@ import { timeAgo, type Kind } from '../inventory.ts';
 import { usePref } from '../prefs.ts';
 import { CharacterPicker } from './CharacterPicker.tsx';
 import { Icon } from './Icon.tsx';
+import { PageHead } from './PageHead.tsx';
 import { ItemTile, artLoaded, artReady } from './ItemTile.tsx';
 import { EngramBack, EngramEdge, isEngram, useEngramShape } from './Engram.tsx';
 import { Reveal, Sk } from './Skeleton.tsx';
@@ -65,10 +66,11 @@ export function VendorsView({ characters, characterId, onCharacter, compact, que
 
   return (
     <section className="vendors" aria-label="Vendors">
+      <PageHead>
       <header className="vendors__header">
-        <div>
-          <h2 className="vendors__title">Vendors</h2>
-          <p className="muted vendors__lede">
+        <div className="page-head__titles">
+          <h2 className="vendors__title page-head__title">Vendors</h2>
+          <p className="muted vendors__lede page-head__lede">
             {data ? `Prices against what your ${character?.className ?? 'character'} holds. Checked ${timeAgo(data.fetchedAt)}.` : 'What every vendor sells today, and what you can afford.'}
           </p>
         </div>
@@ -88,6 +90,7 @@ export function VendorsView({ characters, characterId, onCharacter, compact, que
           <Icon name="refresh" />
         </button>
       </div>
+      </PageHead>
 
       {error && <p className="vendors__error" role="alert"><Icon name="warning" /> {error}</p>}
 

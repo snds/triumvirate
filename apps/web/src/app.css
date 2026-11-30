@@ -106,6 +106,11 @@ html, body, #root { height: 100%; overflow: clip; }
 .app > .topbar { grid-column: 1 / -1; }
 /* positioned, so visually hidden text stays inside it. A size container, so a rail inside can be exactly as tall as the visible area (100cqh). */
 .main { --main-end-clearance: calc(var(--chat-fab-size) + 2 * var(--space-4)); container: main / size; position: relative; overflow: auto; padding-bottom: var(--main-end-clearance); }
+/* Jump links and focus land below the page's sticky head, not under it (PageHead.tsx sets the height). */
+.main { scroll-padding-top: var(--page-head-height, 0px); }
+.main:focus { outline: none; }
+/* Scroll anchoring would undo a page head condensing (it moves the scroll before PageHead gives the height back). */
+.main:has(.page-head) { overflow-anchor: none; }
 
 /* Top bar */
 .topbar {
@@ -1348,7 +1353,7 @@ button, a, label, summary, select, [role='button'] { touch-action: manipulation;
   .rolls__cards { grid-template-columns: minmax(0, 1fr); }
   .rolls__head h2 { display: flex; align-items: baseline; gap: var(--space-2); }
   /* Group headings stay in view while their cards scroll under them. */
-  .rolls__group-head { position: sticky; top: 0; z-index: 1; background: var(--surface-page); min-height: var(--control-size); }
+  .rolls__group-head { position: sticky; top: var(--page-head-height, 0px); z-index: 1; background: var(--surface-page); min-height: var(--control-size); }
   .roll-card__body { gap: var(--space-2) var(--space-1); }
   .roll-card__actions .button { flex: 1; justify-content: center; }
 }
@@ -2529,9 +2534,9 @@ button, a, label, summary, select, [role='button'] { touch-action: manipulation;
 .vendors__layout { display: grid; grid-template-columns: var(--vendor-rail-width) minmax(0, 1fr); gap: var(--space-6); align-items: start; }
 /* The rail stays in view while the cards scroll past it. */
 .vendors__rail {
-  position: sticky; top: var(--space-4);
+  position: sticky; top: calc(var(--page-head-height, 0px) + var(--space-4));
   display: grid; gap: var(--space-3);
-  max-height: calc(100dvh - var(--topbar-height) - var(--space-6)); overflow-y: auto;
+  max-height: calc(100dvh - var(--topbar-height) - var(--page-head-height, 0px) - var(--space-6)); overflow-y: auto;
 }
 .vendors__rail-group { display: grid; gap: var(--space-0-5); }
 .vendors__rail-title { font-size: var(--font-size-11); font-weight: var(--font-weight-bold); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--text-muted); padding: 0 var(--space-2) var(--space-1); }
@@ -2714,8 +2719,8 @@ li.title-card { cursor: default; }
 
 .records-tree { display: grid; grid-template-columns: var(--records-rail-width) minmax(0, 1fr); gap: var(--space-6); align-items: start; }
 .records-tree__list {
-  position: sticky; top: var(--space-4); display: grid; gap: var(--space-0-5);
-  max-height: calc(100dvh - var(--topbar-height) - var(--space-6)); overflow-y: auto;
+  position: sticky; top: calc(var(--page-head-height, 0px) + var(--space-4)); display: grid; gap: var(--space-0-5);
+  max-height: calc(100dvh - var(--topbar-height) - var(--page-head-height, 0px) - var(--space-6)); overflow-y: auto;
 }
 .records-tree__label { padding: var(--space-3) var(--space-2) var(--space-1); font-size: var(--font-size-11); font-weight: var(--font-weight-bold); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--text-muted); }
 .records-tree__back { display: none; }
@@ -2939,7 +2944,7 @@ li.title-card { cursor: default; }
 .cosmetic--ghost .sk { position: absolute; inset: 0; height: auto; }
 .cosmetics__more { display: flex; align-items: center; justify-content: center; gap: var(--space-3); margin: 0; font-size: var(--font-size-13); }
 .cosmetic-panel {
-  position: sticky; top: var(--space-4); display: grid; padding: var(--space-3); overflow: hidden;
+  position: sticky; top: calc(var(--page-head-height, 0px) + var(--space-4)); display: grid; padding: var(--space-3); overflow: hidden;
   background: var(--surface-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-md);
 }
 .cosmetic-panel__close { position: absolute; top: var(--space-2); right: var(--space-2); z-index: 1; background: var(--surface-glass); }
@@ -2954,6 +2959,83 @@ li.title-card { cursor: default; }
 .cosmetic-detail__state.is-owned { color: var(--success); }
 .cosmetic-detail__source { margin: 0; font-size: var(--font-size-13); color: var(--text-secondary); line-height: 1.45; }
 
+
+/* ── Page head ─────────────────────────────────────────────
+   Each page's title block (title, lede, character tabs, filters, refresh) sticks to the top of the
+   scroll area so the filters stay in reach. Once stuck (PageHead.tsx adds .is-stuck) it condenses:
+   the lede folds away, the title and character tabs shrink, and a surface with a divider separates
+   it from the content under it. A bottom margin (--page-head-give) holds the space it gave up,
+   so the content below never jumps. */
+.page-head__sentinel { height: 1px; margin-bottom: -1px; }
+.page-head {
+  position: sticky; top: 0; z-index: var(--page-head-z);
+  display: grid; gap: var(--space-3);
+  /* Out to the page gutters, so the stuck surface spans the column edge to edge. */
+  margin: 0 calc(-1 * var(--page-gutter)) calc(var(--page-head-gap) + var(--page-head-give, 0px));
+  padding: 0 var(--page-gutter);
+  interpolate-size: allow-keywords; /* lets the lede fold from its natural height (Chromium; elsewhere it snaps) */
+  transition: padding var(--motion-normal) var(--motion-move), gap var(--motion-normal) var(--motion-move);
+}
+.page-head > * { margin-block: 0; }
+.page-head.is-stuck {
+  padding-block: var(--page-head-stuck-padding);
+  gap: var(--space-2);
+  /* The surface and its divider run on to the right edge of the scroll area, past a page's max-width.
+     A border image's outset is paint only: it never widens what scrolls. */
+  border-image: linear-gradient(to top, var(--page-head-divider) 1px, var(--page-head-surface) 1px) fill 0 / 0 / 0 100vmax 0 0;
+}
+.page-head__title { transition: font-size var(--motion-normal) var(--motion-move); }
+.page-head.is-stuck .page-head__title { font-size: var(--page-head-title-stuck); }
+.page-head__lede {
+  overflow: clip;
+  transition: height var(--motion-normal) var(--motion-move), opacity var(--motion-fast) var(--motion-exit), margin var(--motion-normal) var(--motion-move), visibility 0s;
+}
+.page-head.is-stuck .page-head__lede {
+  height: 0; margin: 0; opacity: 0; visibility: hidden;
+  transition-delay: 0s, 0s, 0s, var(--motion-normal);
+}
+.page-head .store-switcher__tab { transition: height var(--motion-normal) var(--motion-move); }
+.page-head.is-stuck .store-switcher__tab { height: var(--page-head-tab-stuck-height); }
+/* Phone: the tab bar already names the page, so a stuck head keeps only what you act on
+   (character tabs, filters, actions) and drops the title row. */
+@media (max-width: 640px) {
+  .page-head.is-stuck .page-head__titles { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-head, .page-head__title, .page-head__lede, .page-head .store-switcher__tab { transition: none; }
+}
+.page-head__title:focus { outline: none; }
+
+/* ── Back to top ───────────────────────────────────────────
+   A small glass button that shows once you've scrolled a screen. On desktop it sits left of the
+   chat button, centered on it, so the two never overlap; the chat panel opens above that row.
+   On phone it floats above the tab bar's round search button. It stays in the tab order only
+   while shown (visibility), and under Reduce Motion it fades without travelling (--motion-rise). */
+.back-to-top {
+  position: fixed; z-index: 5;
+  right: calc(var(--space-4) + var(--chat-fab-size) + var(--space-3));
+  bottom: calc(var(--space-4) + (var(--chat-fab-size) - var(--back-to-top-size)) / 2);
+  width: var(--back-to-top-size); height: var(--back-to-top-size);
+  display: grid; place-items: center; padding: 0;
+  border-radius: var(--radius-circle); color: var(--text-primary); cursor: pointer;
+  transition: opacity var(--motion-normal) var(--motion-enter), transform var(--motion-normal) var(--motion-enter), visibility 0s;
+}
+.back-to-top .icon { font-size: var(--font-size-20); }
+.back-to-top:hover { color: var(--accent); }
+.back-to-top:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 3px; }
+.back-to-top:not(.is-shown) {
+  opacity: 0; transform: translateY(var(--motion-rise)); visibility: hidden; pointer-events: none;
+  transition: opacity var(--motion-fast) var(--motion-exit), transform var(--motion-fast) var(--motion-exit), visibility 0s linear var(--motion-fast);
+}
+@media (max-width: 640px) {
+  .back-to-top {
+    z-index: 4;
+    right: calc(var(--tabbar-inset) + var(--safe-right) + (var(--tabbar-height) - var(--back-to-top-size)) / 2);
+    bottom: calc(var(--tabbar-lift) + max(var(--safe-bottom), var(--keyboard-inset, 0px)) + var(--tabbar-height) + var(--space-3));
+  }
+  /* Searching grows the tab bar a row (the kind scopes), which is where the button would be. */
+  .app:has(.tabbar--searching) .back-to-top { visibility: hidden; opacity: 0; }
+}
 /* ── Engrams ───────────────────────────────────────────────
    Engram art is drawn on a transparent square, so engram tiles drop the square border, fill, and
    shadows. Two vector outlines (Engram.tsx) take over: one under the art (backplate and state ring),

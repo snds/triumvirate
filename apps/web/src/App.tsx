@@ -22,6 +22,7 @@ import { SeasonSheet } from './components/SeasonSheet.tsx';
 import { WatchListSheet } from './components/WatchSheet.tsx';
 import { ModesContext } from './components/ModeIcon.tsx';
 import { Icon } from './components/Icon.tsx';
+import { BackToTop } from './components/BackToTop.tsx';
 import { isPostmaster } from './inventory.ts';
 import { INVENTORY_ROWS, planBulkMove, SLOT_ORDER } from './inventory.ts';
 import { SelectBar } from './components/SelectBar.tsx';
@@ -135,6 +136,7 @@ export function App() {
   // "Ask about this item" hands the chat an item; `id` changes on each ask so asking again starts fresh.
   const [about, setAbout] = useState<{ id: number; item: AppraisedItem }>();
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const mainRef = useRef<HTMLElement>(null);
   const hoverApi = useMemo<HoverApi>(() => ({
     enter: (item, anchor) => {
       clearTimeout(hoverTimer.current);
@@ -577,7 +579,7 @@ export function App() {
         ? <StatusBanner kind="offline-copy" syncedAt={inv.syncedAt} />
         : loadFail && <StatusBanner kind={loadFail.kind} message={loadFail.message} syncedAt={inv.syncedAt} onRetry={retryRefresh} />}
 
-      <main className={`main${selecting && compact ? ' main--selecting' : ''}`} onScroll={hovered ? hoverApi.leave : undefined}>
+      <main ref={mainRef} className={`main${selecting && compact ? ' main--selecting' : ''}`} onScroll={hovered ? hoverApi.leave : undefined}>
         {view === 'inventory' ? (
           <>
           {compact && (
@@ -663,6 +665,8 @@ export function App() {
           />
         )}
       </main>
+      {/* On phone the select bar replaces the tab bar it would sit over, and the chat covers the screen. */}
+      <BackToTop scroller={mainRef} hidden={compact && ((selecting && view === 'inventory') || agentOpen)} />
 
       {/* The chat floats above everything, item dialog included, and the button summons or hides it. */}
       <AgentPanel
