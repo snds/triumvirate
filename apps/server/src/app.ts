@@ -8,7 +8,7 @@ import { getMembershipDataForCurrentUser } from 'bungie-api-ts/user';
 import { equipItem, equipItems, equipLoadout, getDestinyEntityDefinition, getProfile, getPublicMilestones, getVendors, insertSocketPlugFree, pullFromPostmaster, setItemLockState, snapshotLoadout, transferItem, updateLoadoutIdentifiers, type DestinyProfileResponse, type DestinyRecordDefinition, type DestinyVendorDefinition, type DestinyVendorGroupDefinition, type DestinyDestinationDefinition, type DestinyProgressionDefinition } from 'bungie-api-ts/destiny2';
 import Anthropic from '@anthropic-ai/sdk';
 import {
-  applyEquip, applyLock, applyPlug, applyStep, applyPullStack, planCollectPostmaster, appraise, cleanLoadout, planEquip, summarizeGameLoadouts, type ActionStep, type EquipPlan, appraiseCommunity, communityFor, authorizeUrl, planMove, rollOptions, cleanupCandidates, armorKeeps, cleanBuilds, type PopularBuild, farmTargets, decideCleanup, openPicks, planPull, queuedItems, reconcileCleanup, clearedSince, type CleanupAction, type GradeLookup, createHttpClient, exchangeCode, loadManifest, loadRecordTables, recordsScreen, exoticGaps, markDeepsight, suggestBuilds, itemOrnaments, hiddenVendorCategory, type RecordTables, needsRefresh, seasonSummary, trackedProgressions,
+  applyEquip, applyLock, applyPlug, applyStep, applyPullStack, planCollectPostmaster, appraise, cleanLoadout, planEquip, summarizeGameLoadouts, type ActionStep, type EquipPlan, appraiseCommunity, communityFor, topWeapons, authorizeUrl, planMove, rollOptions, cleanupCandidates, armorKeeps, cleanBuilds, type PopularBuild, farmTargets, decideCleanup, openPicks, planPull, queuedItems, reconcileCleanup, clearedSince, type CleanupAction, type GradeLookup, createHttpClient, exchangeCode, loadManifest, loadRecordTables, recordsScreen, exoticGaps, markDeepsight, suggestBuilds, itemOrnaments, hiddenVendorCategory, type RecordTables, needsRefresh, seasonSummary, trackedProgressions,
   refreshTokens, buildSubclassIndex, withSubclassArt, cosmetics, thisWeek, weekHashes, weekModifierHashes, type EventCardDef, type ThisWeek, type WeekDefs, summarizeAccount, summarizeCharacters, summarizeProfile, vendorWeapons, type AppraisedItem, type VendorRow, type BungieConfig,
   type ManifestTables, type Tokens, type WishList, buildDigest, digestFacts, digestNotice, type Digest,
   applyWatchCheck, bungieUrl, cleanWantedPerks, findWatchHits, forgetWatch, watchNotice, GRADES, type Grade, type WatchState,
@@ -22,7 +22,7 @@ import { createTrackedStore } from './tracked-store.ts';
 import type { Push } from './push.ts';
 import type { Store, Snapshot } from './store.ts';
 import { createMcp, type McpTool } from './mcp.ts';
-import { buildTools, streamAgent, type AgentContext, type AgentEvent, type ChatTurn } from './agent.ts';
+import { buildTools, streamAgent, type AgentCommunity, type AgentContext, type AgentEvent, type ChatTurn } from './agent.ts';
 import { stream } from 'hono/streaming';
 import { createChatStore, validChatId } from './chats.ts';
 import { createCommunity } from './community.ts';
@@ -440,6 +440,15 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
   });
   if (deps.communityCrawlHour !== undefined) community.schedule(deps.communityCrawlHour);
   else console.log('[community] Nightly crawl is off (COMMUNITY_CRAWL_HOUR is not set).');
+  // The chat's view of the crawl: popular exotics per class, and the most used weapons per activity.
+  const agentCommunity: AgentCommunity = {
+    builds: () => community.buildUsage(),
+    weapons: async (role, limit) => {
+      const r = await community.rollup();
+      if (!r || !manifest) return undefined;
+      return { builtAt: r.builtAt, samples: r.samples, weapons: topWeapons(manifest, r, role, limit) };
+    },
+  };
   app.get('/api/community/status', async (c) => c.json(await community.status()));
   app.post('/api/community/crawl', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as { maxRequests?: number };
@@ -1195,7 +1204,7 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
       subclass = buildSubclassIndex(manifest!);
       subclassFor = manifest!.version;
     }
-    lastView = { displayName: snap.displayName, characters, items, cleanup, subclass, itemSets };
+    lastView = { displayName: snap.displayName, characters, items, cleanup, subclass, itemSets, community: agentCommunity };
     const view = { characters, account, items, cleanup, keeps, gameLoadouts, loadoutStyles: manifest!.loadoutStyles, itemSets, modes: manifest!.modes };
     viewCache = { key, list, view };
     return view;

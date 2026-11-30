@@ -27,6 +27,8 @@ const STATE_DEEPSIGHT = 16;
 const STATE_MASTERWORK = 4;
 /** Socket categories on weapons. */
 const SOCKET_INTRINSIC = 3956125808;
+/** Plug category of an Armor 3.0 piece's rolled stats. */
+const ARMOR_ROLL_PLUGS = 'armor_stats';
 const SOCKET_WEAPON_PERKS = 4241085061;
 const SOCKET_WEAPON_MODS = 2685412949;
 /** DestinyObjectiveUiStyle.CraftingWeaponLevel. */
@@ -69,7 +71,7 @@ export interface ItemRow {
   stats?: Record<string, number>;
   /** The same stats in game order, with the bonus from perks, mods, and masterwork. */
   statDetails?: StatDetail[];
-  /** Weapon frame (e.g. "Rapid-Fire Frame"). */
+  /** Weapon frame (e.g. "Rapid-Fire Frame"); on exotics, the exotic perk. Exotic armor: its exotic perk. */
   intrinsic?: PerkOption;
   /** Masterwork and weapon mod, in socket order. */
   mods?: PerkOption[];
@@ -416,6 +418,12 @@ export function summarizeProfile(profile: DestinyProfileResponse, manifest: Mani
     return { intrinsic: intrinsicHash ? plugInfo(intrinsicHash, true) : undefined, mods: mods.length ? mods : undefined };
   };
 
+  /** Armor: the intrinsic perk, which on exotic armor is its exotic perk (e.g. Nothing Manacles' Scatter Charge). */
+  const armorExtras = (instanceId: string): { intrinsic?: PerkOption; mods?: PerkOption[] } => {
+    const hash = sockets[instanceId]?.sockets?.find((s) => s.plugHash && manifest.extras?.[s.plugHash]?.plugCategory === 'intrinsics')?.plugHash;
+    return { intrinsic: hash ? plugInfo(hash, true) : undefined };
+  };
+
   /** Crafted level and kill tracker count, from the objectives on plugged items. */
   const weaponProgress = (instanceId: string) => {
     let craftedLevel: number | undefined;
@@ -439,8 +447,11 @@ export function summarizeProfile(profile: DestinyProfileResponse, manifest: Mani
     if (!s) return undefined;
     const bonus = new Map<number, number>();
     for (const socket of sockets[instanceId]?.sockets ?? []) {
+      const plug = socket.plugHash ? manifest.extras?.[socket.plugHash] : undefined;
+      // Armor 3.0 rolls live in "armor_stats" plugs: they are the base roll, not a bonus on top.
+      if (plug?.plugCategory === ARMOR_ROLL_PLUGS) continue;
       // Frames and cosmetics carry no stats; perks, mods, and masterwork do.
-      for (const [hash, value] of (socket.plugHash && manifest.extras?.[socket.plugHash]?.investment) || []) {
+      for (const [hash, value] of plug?.investment ?? []) {
         bonus.set(hash, (bonus.get(hash) ?? 0) + value);
       }
     }
@@ -495,7 +506,7 @@ export function summarizeProfile(profile: DestinyProfileResponse, manifest: Mani
     const id = item.itemInstanceId;
     const isWeapon = def?.itemType === WEAPON;
     const isArmor = def?.itemType === ARMOR;
-    const extras = id && isWeapon ? weaponExtras(id, item.itemHash) : undefined;
+    const extras = id && isWeapon ? weaponExtras(id, item.itemHash) : id && isArmor ? armorExtras(id) : undefined;
     const progress = id && isWeapon ? weaponProgress(id) : undefined;
     const crafted = (item.state & STATE_CRAFTED) !== 0;
     const inPostmaster = item.bucketHash === POSTMASTER_BUCKET;

@@ -638,3 +638,50 @@ export function appraiseCommunity(
   }
   return out;
 }
+
+export interface TopWeapon {
+  /** One version's hash (the most used); every version is pooled into the numbers. */
+  itemHash: number;
+  name: string;
+  type: string;
+  tier: string;
+  /** Unique copies seen in this role, all versions together. */
+  copies: number;
+  /** Share of all sampled copies in this role, 0 to 1. */
+  share: number;
+  /** The most used trait pair, by name. */
+  traits?: [string, string];
+}
+
+/**
+ * The most used weapons in one kind of activity, with reissues and adept versions pooled by name
+ * and type (see weaponFamily). For the chat: "what do people run in endgame PvE".
+ */
+export function topWeapons(manifest: ManifestTables, rollup: CommunityRollup | undefined, role: Role, limit = 25): TopWeapon[] {
+  if (!rollup) return [];
+  const groups = new Map<string, { best: number; bestCopies: number; copies: number; share: number }>();
+  for (const w of Object.values(rollup.weapons)) {
+    const r = w.roles.find((x) => x.role === role);
+    if (!r?.copies) continue;
+    const key = familyKey(manifest, w.itemHash) ?? String(w.itemHash);
+    const g = groups.get(key) ?? { best: w.itemHash, bestCopies: 0, copies: 0, share: 0 };
+    g.copies += r.copies;
+    g.share += r.shareOfRole;
+    if (r.copies > g.bestCopies) Object.assign(g, { best: w.itemHash, bestCopies: r.copies });
+    groups.set(key, g);
+  }
+  const name = (h: number) => manifest.items[h]?.displayProperties.name ?? '';
+  return [...groups.values()]
+    .sort((a, b) => b.copies - a.copies)
+    .slice(0, limit)
+    .map((g) => {
+      const def = manifest.items[g.best];
+      const combo = rollup.weapons[g.best]?.roles.find((x) => x.role === role)?.combos[0];
+      const traits = combo && name(combo.hashes[0]) && name(combo.hashes[1]) ? [name(combo.hashes[0]), name(combo.hashes[1])] as [string, string] : undefined;
+      return {
+        itemHash: g.best, name: name(g.best), type: def?.itemTypeDisplayName ?? '', tier: def?.inventory?.tierTypeName ?? '',
+        copies: g.copies, share: Math.round(g.share * 1000) / 1000, ...(traits ? { traits } : {}),
+      };
+    })
+    .filter((w) => w.name);
+}

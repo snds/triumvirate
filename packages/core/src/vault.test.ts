@@ -181,6 +181,39 @@ test('splits weapon sockets into frame, perks, and mods, with stat bonuses and c
   assert.equal(gun?.craftedLevel, 17);
 });
 
+test('armor: rolled stat plugs are the base, not a bonus; the exotic perk is read from the intrinsic socket', () => {
+  // Real shape (Nothing Manacles, Nov 2026): the roll sits in "armor_stats" plugs; a tuning mod is a real bonus.
+  const m = {
+    ...manifest,
+    items: {
+      20: { displayProperties: { name: 'Nothing Manacles' }, itemType: 2, inventory: { bucketTypeHash: 3551918588, tierTypeName: 'Exotic' } },
+      21: { displayProperties: { name: '' } },
+      22: { displayProperties: { name: '' } },
+      23: { displayProperties: { name: 'Scatter Charge', description: 'You gain an additional Scatter Grenade charge.' }, itemTypeDisplayName: 'Intrinsic' },
+      24: { displayProperties: { name: 'Grenade Tuning' } },
+    },
+    stats: { 1: { displayProperties: { name: 'Grenade' } }, 2: { displayProperties: { name: 'Class' } } },
+    extras: {
+      21: { plugCategory: 'armor_stats', investment: [[1, 20]] },
+      22: { plugCategory: 'armor_stats', investment: [[2, 30]] },
+      23: { plugCategory: 'intrinsics' },
+      24: { plugCategory: 'core.gear_systems.armor_tiering.plugs.tuning.mods', investment: [[1, 5]] },
+    },
+  } as unknown as ManifestTables;
+  const p = {
+    profileInventory: { data: { items: [{ itemHash: 20, bucketHash: VAULT_BUCKET, itemInstanceId: 'g', state: 0 }] } },
+    itemComponents: {
+      instances: { data: {} },
+      sockets: { data: { g: { sockets: [{ plugHash: 21 }, { plugHash: 22 }, { plugHash: 23 }, { plugHash: 24 }] } } },
+      stats: { data: { g: { stats: { 1: { statHash: 1, value: 25 }, 2: { statHash: 2, value: 30 } } } } },
+    },
+  } as unknown as DestinyProfileResponse;
+  const [gloves] = summarizeProfile(p, m);
+  assert.deepEqual(gloves?.statDetails?.map((d) => [d.name, d.value, d.bonus]), [['Class', 30, 0], ['Grenade', 25, 5]]);
+  assert.equal(gloves?.intrinsic?.name, 'Scatter Charge');
+  assert.match(gloves?.intrinsic?.description ?? '', /additional Scatter Grenade/);
+});
+
 test('reads the equipped subclass and its slotted parts', () => {
   const p = {
     characterEquipment: { data: { c1: { items: [{ itemHash: 50, bucketHash: 3284755031, itemInstanceId: 's' }] } } },
