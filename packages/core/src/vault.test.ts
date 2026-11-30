@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { DestinyProfileResponse } from 'bungie-api-ts/destiny2';
-import { equippedSubclass, summarizeAccount, summarizeCharacters, summarizeProfile, VAULT_BUCKET } from './vault.ts';
+import { artifactBoard, equippedSubclass, summarizeAccount, summarizeCharacters, summarizeProfile, VAULT_BUCKET } from './vault.ts';
 import { needsRefresh, type Tokens } from './bungie.ts';
 import { fillPartDescriptions, slimItems, type ManifestTables } from './manifest.ts';
 
@@ -358,4 +358,20 @@ test('subclass parts with blank descriptions take their sandbox perk text', () =
   fillPartDescriptions(x, { 41: { displayProperties: { description: 'Slam to release a wave of solar energy.' } } });
   assert.equal(x[7]?.description, 'Slam to release a wave of solar energy.');
   assert.equal(x[7]?.perkHashes, undefined);
+});
+
+test('artifactBoard lists every visible perk by column, with which are on', () => {
+  const profile = { characterProgressions: { data: { c1: { seasonalArtifact: {
+    pointsUsed: 2, resetCount: 1,
+    tiers: [
+      { isUnlocked: true, pointsToUnlock: 0, items: [{ itemHash: 1, isActive: true, isVisible: true }, { itemHash: 2, isActive: false, isVisible: true }] },
+      { isUnlocked: false, pointsToUnlock: 5, items: [{ itemHash: 3, isActive: false, isVisible: false }] },
+    ],
+  } } } } } as unknown as DestinyProfileResponse;
+  const items = { 1: { displayProperties: { name: 'Anti-Barrier', description: 'Pierces shields.' } }, 2: { displayProperties: { name: 'Volatile Flow' } } } as never;
+  const board = artifactBoard(profile, { items }, 'c1')!;
+  assert.equal(board.pointsUsed, 2);
+  assert.deepEqual(board.tiers.map((t) => [t.tier, t.unlocked, t.pointsToUnlock, t.perks.length]), [[1, true, 0, 2], [2, false, 5, 0]]);
+  assert.deepEqual(board.tiers[0]!.perks.map((p) => [p.name, p.active, p.description]), [['Anti-Barrier', true, 'Pierces shields.'], ['Volatile Flow', false, undefined]]);
+  assert.equal(artifactBoard(profile, { items }, 'nope'), undefined);
 });
