@@ -409,6 +409,24 @@
   --activity-pvp: var(--use-pvp);
   --activity-casual: var(--use-pve);
   --roll-perk-size: 36px;
+  /* Corner badge (component): a tab tucked into a tile's corner, ~44% of the 36px perk tile.
+     Inset is minus the tile's 1px border so the tab's outer edges land on the tile's outer edges.
+     Two glyph sizes, matched by eye: Bungie's mode glyphs are thin line art inside their own circle or
+     diamond, so they need 2px more than a solid Material Symbol to carry the same visual weight. */
+  --corner-badge-size: 16px;
+  --corner-badge-glyph: 12px;
+  --corner-badge-glyph-mode: 14px;
+  --corner-badge-inset: -1px;
+  --corner-badge-radius-outer: var(--tile-radius);
+  --corner-badge-radius-inner: 6px;
+  --corner-badge-nudge: 0.5px;
+  --corner-badge-fg: var(--on-accent);
+  --corner-badge-bg: var(--surface-raised);
+  /* Chip (component): every pill and use-pill. */
+  --chip-height: 20px;
+  --chip-padding-x: var(--space-2);
+  --chip-gap: var(--space-1);
+  --chip-glyph: 14px;
   --roll-rail-width: 240px;
   /* Page head: each page's title block, sticky at the top of the scroll area. Once stuck it
      condenses (smaller title, shorter character tabs, lede folded away) over a surface and divider.

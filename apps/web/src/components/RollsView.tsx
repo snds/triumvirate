@@ -14,6 +14,7 @@ import { usePref } from '../prefs.ts';
 import { ItemTile } from './ItemTile.tsx';
 import { ModeIcon, ROLE_MODE, USE_MODE, useMode } from './ModeIcon.tsx';
 import { Icon } from './Icon.tsx';
+import { CornerBadge } from './CornerBadge.tsx';
 import { PageHead } from './PageHead.tsx';
 import { timeAgo } from '../inventory.ts';
 import { useCompact } from '../media.ts';
@@ -242,6 +243,14 @@ export function RollsView({ items, syncedAt, activeClass, onSelect, onChanged, o
                       {t !== 'none' && <UseIcon use={t} />} {ROLL_TYPE_LABEL[t]}
                     </Check>
                   ))}
+                </FilterGroup>
+                <FilterGroup title="Perk badges" closed>
+                  <ul className="badge-legend">
+                    {(['pve', 'pvp', 'both'] as const).map((u) => (
+                      <li key={u}><span className="badge-legend__tile"><CornerBadge tone={u} label={USE_BADGE_LABEL[u]}><UseIcon use={u} /></CornerBadge></span> {ROLL_TYPE_LABEL[u].replace('Community', 'Community pick:')}</li>
+                    ))}
+                    <li><span className="badge-legend__tile"><CornerBadge corner="top-start" tone="better" label={BETTER_BADGE_LABEL}><Icon name="arrowUp" /></CornerBadge></span> Upgrade: the more popular perk to switch to</li>
+                  </ul>
                 </FilterGroup>
                 <FilterGroup title="Most used for">
                   {ROLES.map((r) => (
@@ -504,9 +513,9 @@ function RollCard({ item, c, onSelect, onChanged }: {
           <h3 className="roll-card__name" title={item.name}>{item.name}</h3>
           <div className="roll-card__badges">
             {c?.rollType && (
-              <span className={`use-pill use-pill--${c.rollType}`}><UseIcon use={c.rollType} /> {ROLL_TYPE_LABEL[c.rollType].replace('Community ', '')}</span>
+              <span className={`use-pill use-pill--${c.rollType}`} title={`${ROLL_TYPE_LABEL[c.rollType]} roll: the slotted traits are the ones ${c.rollType === 'both' ? 'both PvE and PvP' : c.rollType === 'pve' ? 'PvE' : 'PvP'} players favor`}><UseIcon use={c.rollType} /> {ROLL_TYPE_LABEL[c.rollType].replace('Community ', '')}</span>
             )}
-            {c?.usedFor && <span className="pill pill--neutral pill--mode" title="Where this exact roll scores best"><ModeIcon mode={ROLE_MODE[c.usedFor]} fallback="activity" /> {ROLE_LABEL[c.usedFor]}</span>}
+            {c?.usedFor && c.usedFor !== c.rollType && <span className="pill pill--neutral pill--mode" title="Where this exact roll scores best"><ModeIcon mode={ROLE_MODE[c.usedFor]} fallback="activity" /> Best in {ROLE_LABEL[c.usedFor]}</span>}
             {c?.betterPossible && !previewing && (
               <span className="pill pill--better"><Icon name="arrowUp" /> {c.bestGrade} possible</span>
             )}
@@ -519,7 +528,6 @@ function RollCard({ item, c, onSelect, onChanged }: {
         </div>
         <span className={`grade grade--${(grade ?? 'none').toLowerCase()}${previewing ? ' is-preview' : ''}`} title={gradeTitle} aria-label={gradeTitle}>
           {grade ?? '–'}
-          {c?.betterPossible && !previewing && <Icon name="arrowUp" className="grade__better" />}
         </span>
       </header>
       <div className="roll-card__body">
@@ -532,6 +540,7 @@ function RollCard({ item, c, onSelect, onChanged }: {
                   key={`${p.name}-${k}`}
                   perk={p}
                   mark={c?.perks[ci]?.[k]}
+                  upgrade={!!c?.perks[ci]?.[slotted[ci]!]?.better && c.bestPicks[ci] === k && k !== slotted[ci]}
                   picked={picks[ci] === k}
                   onPick={canSwap && col.length > 1 ? () => pick(ci, k) : undefined}
                 />
@@ -572,26 +581,34 @@ function RollCard({ item, c, onSelect, onChanged }: {
   );
 }
 
-function RollPerk({ perk, mark, picked, onPick }: { perk: PerkOption; mark?: PerkMark; picked?: boolean; onPick?: () => void }) {
+/** upgrade: this is the more popular option the slotted perk could switch to (what Higher rank swaps in). */
+function RollPerk({ perk, mark, upgrade, picked, onPick }: { perk: PerkOption; mark?: PerkMark; upgrade?: boolean; picked?: boolean; onPick?: () => void }) {
   const lines = [perk.name + (perk.enhanced ? ' (enhanced)' : ''), perk.active ? 'Slotted' : picked ? 'Previewing' : 'Available on this copy'];
   if (mark?.use) lines.push(`Community favors it for ${mark.use === 'both' ? 'PvE and PvP' : mark.use === 'pve' ? 'PvE' : 'PvP'}`);
   if (mark?.pve !== undefined) lines.push(`PvE: on ${pct(mark.pve)} of copies`);
   if (mark?.pvp !== undefined) lines.push(`PvP: on ${pct(mark.pvp)} of copies`);
-  if (mark?.better) lines.push('This copy has a more popular option in this column');
+  if (upgrade) lines.push('Upgrade: more popular than the slotted perk in this column. Higher rank swaps it in.');
   if (perk.active && perk.description) lines.push('', perk.description);
   return (
     <li
-      className={`roll-perk${picked ? ' is-active' : ''}${picked && !perk.active ? ' is-preview' : ''}${mark?.use ? ` roll-perk--${mark.use}` : ''}${onPick ? ' is-pickable' : ''}`}
+      className={`roll-perk${picked ? ' is-active' : ''}${picked && !perk.active ? ' is-preview' : ''}${mark?.use ? ` roll-perk--${mark.use}` : ''}${upgrade ? ' is-upgrade' : ''}${onPick ? ' is-pickable' : ''}`}
       title={lines.join('\n')}
       {...(onPick ? { role: 'button', tabIndex: 0, 'aria-pressed': picked, onClick: onPick, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(); } } } : {})}
     >
       {perk.icon ? <img src={perk.icon} alt="" /> : <span aria-hidden>{perk.name.slice(0, 1)}</span>}
-      {mark?.use && <span className={`roll-perk__use roll-perk__use--${mark.use}`}><UseIcon use={mark.use} /></span>}
-      {mark?.better && <span className="roll-perk__better"><Icon name="arrowUp" /></span>}
+      {mark?.use && <CornerBadge tone={mark.use} label={USE_BADGE_LABEL[mark.use]}><UseIcon use={mark.use} /></CornerBadge>}
+      {upgrade && <CornerBadge corner="top-start" tone="better" label={BETTER_BADGE_LABEL}><Icon name="arrowUp" /></CornerBadge>}
       <span className="visually-hidden">{lines.join('. ')}</span>
     </li>
   );
 }
+
+const USE_BADGE_LABEL = {
+  pve: 'Community pick for PvE: PvE players run this perk on this weapon',
+  pvp: 'Community pick for PvP: PvP players run this perk on this weapon',
+  both: 'Community pick for PvE and PvP',
+} as const;
+const BETTER_BADGE_LABEL = 'Upgrade: more popular than the perk slotted in this column. Higher rank swaps it in';
 
 /** PvE and PvP use the game's own mode glyphs; "both" has none, so it keeps the star. */
 function UseIcon({ use }: { use: 'pve' | 'pvp' | 'both' }) {
