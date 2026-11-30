@@ -286,9 +286,11 @@ html, body, #root { height: 100%; overflow: clip; }
 .vault__name { display: grid; line-height: var(--leading-tight); }
 .vault__title { font-size: var(--font-size-16); margin: 0; }
 /* Vault cells: each sits in its slot's row, ruled like the character slots beside it. */
-.vault__top { padding: var(--space-2) var(--space-3) 0; }
+/* Equal space above and below, so the filter chips sit centered in their band. */
+.vault__top { padding: var(--space-2) var(--space-3); }
 .vault__top:empty { display: none; }
-.vault__top .postmaster__note, .vault__top .empty { margin-top: var(--space-2); }
+.vault__top .postmaster__note, .vault__top .empty { margin: var(--space-2) 0 0; }
+.vault__top > :first-child { margin-top: 0; }
 .vault__group { padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border-subtle); min-width: 0; }
 .currencies { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: 0 0 0 auto; padding: 0; list-style: none; }
 .currency { display: flex; align-items: center; gap: var(--space-1); font-size: var(--font-size-13); font-weight: var(--font-weight-semibold); }
@@ -841,7 +843,7 @@ body.is-dragging-item .tile { pointer-events: none; }
 
 .profile__auto { font-size: var(--font-size-12); vertical-align: -2px; }
 
-.vault__filters { display: flex; gap: var(--space-1); padding: 0; }
+.vault__filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); padding: 0; }
 .chip {
   display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-0-5) var(--space-2); border-radius: var(--radius-pill);
   border: 1px solid var(--border-subtle); background: none; color: var(--text-secondary); font: inherit; font-size: var(--font-size-12); cursor: pointer;
@@ -849,6 +851,8 @@ body.is-dragging-item .tile { pointer-events: none; }
 .chip .icon { font-size: var(--font-size-14); }
 .chip:hover { background: var(--surface-hover); }
 .chip.is-selected { border-color: var(--accent); color: var(--text-primary); }
+.chip:disabled { opacity: 0.5; cursor: default; background: none; }
+.chip__count { color: var(--text-muted); font-variant-numeric: tabular-nums; }
 
 /* ── Gear tier and masterwork ─────────────────────────────── */
 /* Tier diamonds: a column on the tile's left edge, or inline before a name. */
@@ -2414,7 +2418,16 @@ button, a, label, summary, select, [role='button'] { touch-action: manipulation;
 .postmaster__collect:disabled .icon { animation: spin 1s linear infinite; }
 
 /* Materials */
-.materials-chip { align-self: center; }
+/* The materials count reads as one more currency: same icon size, type, and spacing. Only a hover
+   wash and a muted label say it opens something. */
+.currency--materials { padding-left: var(--space-3); border-left: 1px solid var(--border-subtle); }
+.materials-trigger {
+  display: flex; align-items: center; gap: var(--space-1); font-weight: inherit;
+  padding: var(--space-0-5) var(--space-1); margin: calc(-1 * var(--space-0-5)) calc(-1 * var(--space-1)); border-radius: var(--radius-sm);
+}
+.materials-trigger .icon { font-size: var(--font-size-18); color: var(--text-secondary); }
+.materials-trigger__label { color: var(--text-muted); font-weight: var(--font-weight-regular); }
+.materials-trigger:hover, .materials-trigger[aria-expanded="true"] { background: var(--surface-hover); }
 .materials__list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-0-5) var(--space-4); }
 .material { display: grid; grid-template-columns: 48px 24px minmax(0, 1fr); align-items: center; gap: var(--space-2); font-size: var(--font-size-13); min-height: 28px; }
 .material__count { text-align: right; font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }

@@ -47,7 +47,18 @@ export interface SlotGroup<T extends ItemRow = ItemRow> {
  * `recent` maps instance id to when you last moved it. Recently moved items sort to the front of
  * their slot (newest first), like DIM, since moves usually mean you're about to use them.
  */
-export function groupBySlot<T extends ItemRow>(items: T[], includeOther: boolean, recent: Record<string, number> = {}): SlotGroup<T>[] {
+/**
+ * Weapons you own more than one copy of, anywhere: every character (equipped or carried), the
+ * vault, and the postmaster. Copies share an item hash, so their rolls can be weighed side by side.
+ */
+export function duplicateWeaponHashes(items: ItemRow[]): Set<number> {
+  const seen = new Map<number, number>();
+  for (const i of items) if (i.itemType === 3 && i.instanceId) seen.set(i.itemHash, (seen.get(i.itemHash) ?? 0) + 1);
+  return new Set([...seen].filter(([, n]) => n > 1).map(([h]) => h));
+}
+
+/** `copiesTogether` sorts by name first, so copies of one weapon sit side by side. */
+export function groupBySlot<T extends ItemRow>(items: T[], includeOther: boolean, recent: Record<string, number> = {}, copiesTogether = false): SlotGroup<T>[] {
   const movedAt = (i: T) => (i.instanceId && recent[i.instanceId]) || 0;
   const bySlot = new Map<string, T[]>();
   for (const item of items) {
@@ -59,10 +70,11 @@ export function groupBySlot<T extends ItemRow>(items: T[], includeOther: boolean
     .filter((slot) => bySlot.has(slot))
     .map((slot) => ({
       slot,
-      items: bySlot.get(slot)!.sort(
+      items: bySlot.get(slot)!.sort(copiesTogether
+        ? (a, b) => a.name.localeCompare(b.name) || a.itemHash - b.itemHash || (b.power ?? 0) - (a.power ?? 0)
         // Equipped status doesn't count: character columns show equipped items in their own spot,
         // and in the collapsed vault they follow the same order as everything else.
-        (a, b) => movedAt(b) - movedAt(a) || (b.power ?? 0) - (a.power ?? 0) || a.name.localeCompare(b.name),
+        : (a, b) => movedAt(b) - movedAt(a) || (b.power ?? 0) - (a.power ?? 0) || a.name.localeCompare(b.name),
       ),
     }));
 }
