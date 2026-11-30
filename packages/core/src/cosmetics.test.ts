@@ -22,3 +22,35 @@ test('lists collectible ghosts, ships, sparrows, and shaders once each, owned fi
   assert.equal(list[0]!.highRes, 'https://www.bungie.net/g-hi.png');
   assert.equal(list[2]!.source, 'Eververse');
 });
+
+test('armor by class, and ornaments owned through collections or an unlocked plug set', () => {
+  const m = {
+    items: {
+      1: { itemType: 2, classType: 2, collectibleHash: 21, displayProperties: { name: 'Warlock Robes' }, inventory: { tierTypeName: 'Legendary' } },
+      2: { itemType: 2, classType: 0, collectibleHash: 22, displayProperties: { name: 'Blue Titan Helm' }, inventory: { tierTypeName: 'Rare' } },
+      3: { itemType: 19, classType: 2, displayProperties: { name: 'Robe Ornament' } },
+      4: { itemType: 19, classType: 3, collectibleHash: 24, displayProperties: { name: 'Gun Ornament' } },
+      5: { itemType: 19, classType: 3, displayProperties: { name: 'Default Ornament' } },
+      6: { itemType: 19, classType: 3, displayProperties: { name: 'Never Offered' } },
+    },
+    extras: {
+      3: { plugCategory: 'armor_skins_warlock_chest' },
+      4: { plugCategory: 'v400_repackage_hand_cannon0_skins' },
+      5: { plugCategory: 'armor_skins_empty' },
+      6: { plugCategory: 'v400_repackage_auto0_skins' },
+    },
+    plugSets: { 900: [3, 5] },
+  } as unknown as ManifestTables;
+  const list = cosmetics(m, { 21: { state: 1 }, 22: { state: 0 }, 24: { state: 0 } }, {
+    profilePlugSets: { data: { plugs: { 900: [{ plugItemHash: 3, canInsert: true, enabled: true }] } } },
+  });
+  const by = Object.fromEntries(list.map((c) => [c.name, c]));
+  assert.deepEqual(Object.keys(by).sort(), ['Gun Ornament', 'Robe Ornament', 'Warlock Robes']);
+  assert.equal(by['Warlock Robes']!.kind, 'armor');
+  assert.equal(by['Warlock Robes']!.classType, 2);
+  assert.equal(by['Warlock Robes']!.owned, false);
+  assert.equal(by['Robe Ornament']!.kind, 'armorOrnament');
+  assert.equal(by['Robe Ornament']!.owned, true);
+  assert.equal(by['Gun Ornament']!.kind, 'weaponOrnament');
+  assert.equal(by['Gun Ornament']!.classType, undefined);
+});

@@ -1,5 +1,5 @@
-// Records › Collections: one kind's tile grid (Ghost shells, ships, sparrows, shaders), owned or
-// missing. Records picks the kind (its rail) and the Show filter; the app's search box matches
+// Records › Collections: one kind's tile grid (armor, ornaments, Ghost shells, ships, sparrows,
+// shaders), owned or missing. Records picks the kind (its rail) and the Show filter; the app's search box matches
 // name and source. The grid loads a page at a time. Selecting a tile shows its studio render: in
 // a panel beside the grid on wide screens, in a sheet on phones. Renders are ~200 KB, so only the selected one loads.
 import { useEffect, useMemo, useState } from 'react';
@@ -12,7 +12,10 @@ import { Sk } from './Skeleton.tsx';
 export type Own = 'all' | 'missing' | 'owned';
 /** Tiles per page; "Show more" adds another page. Keeps the DOM small with ~600 shells. */
 const PAGE = 60;
-const KIND_NOUN: Record<CosmeticKind, string> = { ghost: 'Ghost shell', ship: 'Ship', sparrow: 'Sparrow', shader: 'Shader' };
+const KIND_NOUN: Record<CosmeticKind, string> = {
+  armor: 'Armor', armorOrnament: 'Armor ornament', weaponOrnament: 'Weapon ornament',
+  ghost: 'Ghost shell', ship: 'Ship', sparrow: 'Sparrow', shader: 'Shader',
+};
 
 /** The collection grid for one kind. Records owns the list, the kind (its rail), and the Show filter. */
 /**
