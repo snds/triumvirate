@@ -25,3 +25,15 @@ test('token file round-trips and clears', async () => {
   await store.clearTokens();
   assert.equal(await store.readTokens(), undefined);
 });
+
+test('the Bungie token file is readable by its owner only', { skip: process.platform === 'win32' }, async () => {
+  const { mkdtemp, stat } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'store-'));
+  const store = createStore(dir);
+  await store.writeTokens({ accessToken: 'a', refreshToken: 'r', expiresAt: 0, refreshExpiresAt: 0 } as never);
+  assert.equal((await stat(join(dir, 'tokens.json'))).mode & 0o077, 0, 'group/other can read the tokens');
+  await store.writeTokens({ accessToken: 'b', refreshToken: 'r', expiresAt: 0, refreshExpiresAt: 0 } as never);
+  assert.equal((await stat(join(dir, 'tokens.json'))).mode & 0o077, 0, 'a rewrite widened the mode');
+});

@@ -1,6 +1,6 @@
 // File-backed storage for a single-user app: one token file plus timestamped
 // profile snapshots. Snapshots are kept so later steps can diff them over time.
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DestinyProfileResponse } from 'bungie-api-ts/destiny2';
 import type { Tokens } from '@triumvirate/core';
@@ -30,7 +30,9 @@ export function createStore(dataDir: string) {
     },
     async writeTokens(t: Tokens) {
       await mkdir(dataDir, { recursive: true });
-      await writeFile(tokenFile, JSON.stringify(t));
+      // Owner-only: these tokens act as your Bungie account. chmod too, since mode only applies on create.
+      await writeFile(tokenFile, JSON.stringify(t), { mode: 0o600 });
+      await chmod(tokenFile, 0o600).catch(() => {});
     },
     async clearTokens() {
       await rm(tokenFile, { force: true });

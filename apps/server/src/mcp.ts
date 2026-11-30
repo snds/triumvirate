@@ -84,7 +84,7 @@ export function createMcp(deps: McpDeps) {
   };
   const save = async () => {
     await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, JSON.stringify(cache, null, 2));
+    await writeFile(file, JSON.stringify(cache, null, 2), { mode: 0o600 });
   };
   /** Codes live in memory only: a restart mid-sign-in just means approving again. */
   const codes = new Map<string, { clientId: string; redirectUri: string; challenge: string; expiresAt: number }>();
