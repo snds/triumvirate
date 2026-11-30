@@ -4,6 +4,7 @@ import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { accessConfigFromEnv, accessGate } from './access.ts';
+import { securityHeaders } from './security-headers.ts';
 import { createApp } from './app.ts';
 import Anthropic from '@anthropic-ai/sdk';
 import { createStore } from './store.ts';
@@ -59,6 +60,7 @@ if (!loopback && !access && process.env.ALLOW_UNGATED !== '1') {
 }
 
 const root = new Hono();
+root.use('*', securityHeaders);
 // For Docker's health check: before the gate, and says nothing about the account.
 root.get('/healthz', (c) => c.text('ok'));
 if (access) root.use('*', accessGate(access));
