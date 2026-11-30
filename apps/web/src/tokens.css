@@ -483,6 +483,7 @@
   --records-rail-item-height: var(--size-36);
   --records-rail-cat-height: var(--size-28);
   --records-show-width: 132px;
+  --collection-season-bar: 80px;
   --record-bar-height: 4px;
   --record-bar-track: var(--surface-hover);
   --record-bar-fill: var(--accent);

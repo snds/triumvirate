@@ -2736,10 +2736,27 @@ li.title-card { cursor: default; }
 .records__rail {
   position: sticky; top: calc(var(--page-head-height, 0px) + var(--space-4));
   max-height: calc(100dvh - var(--topbar-height) - var(--page-head-height, 0px) - var(--space-6)); overflow-y: auto;
-  scrollbar-width: thin;
+  overflow-x: hidden; scrollbar-width: thin;
 }
 .records__body { display: grid; gap: var(--space-3); min-width: 0; }
 .records-rail { display: grid; gap: var(--space-4); }
+/* The season picker heads the rail: it scopes every count and list below it. */
+.records-season { display: grid; gap: var(--space-1); min-width: 0; }
+.combo__field {
+  display: flex; align-items: center; min-height: var(--control-size);
+  background: var(--surface-raised); border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+}
+.combo__field:focus-within { border-color: var(--accent); }
+.combo__input {
+  flex: 1 1 0; width: 0; min-width: 0; height: 100%; padding: 0 var(--space-2); border: 0; outline: none; background: none;
+  color: var(--text-primary); font: inherit; font-size: var(--font-size-13); font-weight: var(--font-weight-semibold);
+}
+.combo__button { display: grid; place-items: center; width: var(--control-size); align-self: stretch; padding: 0; border: 0; background: none; color: var(--text-secondary); cursor: pointer; }
+.combo__button[data-focus-visible] { outline: none; box-shadow: var(--ring-focus); border-radius: var(--radius-sm); }
+.combo__list { min-width: var(--trigger-width); }
+.combo__end { margin-left: auto; padding-left: var(--space-2); font-size: var(--font-size-12); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.combo__end + .menu__end { margin-left: var(--space-2); }
+.combo__empty { margin: 0; padding: var(--space-2); font-size: var(--font-size-13); color: var(--text-muted); }
 .records-rail__group { display: grid; gap: var(--space-0-5); }
 .records-rail__label, .records-rail__sublabel {
   padding: 0 var(--space-2) var(--space-1); font-size: var(--font-size-11); font-weight: var(--font-weight-bold);
@@ -2960,6 +2977,16 @@ li.title-card { cursor: default; }
 .cosmetic:focus-visible .cosmetic__art { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cosmetic--ghost { aspect-ratio: 1; position: relative; }
 .cosmetic--ghost .sk { position: absolute; inset: 0; height: auto; }
+/* All seasons: a section per season under a heading that sticks below the page head. */
+.collection-season { display: grid; gap: var(--space-2); }
+.collection-season + .collection-season { margin-top: var(--space-4); }
+.collection-season__head {
+  position: sticky; top: var(--page-head-height, 0px); z-index: 1;
+  display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-2) 0;
+  background: var(--surface-page); font-size: var(--font-size-14); font-weight: var(--font-weight-semibold);
+}
+.collection-season__num, .collection-season__count { font-size: var(--font-size-12); font-weight: var(--font-weight-regular); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.collection-season__bar { flex: 0 0 var(--collection-season-bar); margin-left: var(--space-1); }
 .cosmetics__more { display: flex; align-items: center; justify-content: center; gap: var(--space-3); margin: 0; font-size: var(--font-size-13); }
 .cosmetic-panel {
   position: sticky; top: calc(var(--page-head-height, 0px) + var(--space-4)); display: grid; padding: var(--space-3); overflow: hidden;

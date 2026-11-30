@@ -246,6 +246,12 @@ export interface ItemExtra {
   /** Armor: its ornament socket as [socket index, plug set hash (0 if none), default plug]. Weapons
    *  keep every socket in `socketEntries`; armor keeps only this one, to stay small. */
   ornamentSocket?: [number, number, number];
+  /** Collectible gear, cosmetics, shaders, and ornaments: the season it came out in (a
+   *  DestinySeasonDefinition hash), for Records' season filter. */
+  seasonHash?: number;
+  /** Its season watermark path. Older items often carry this but no seasonHash; items that carry
+   *  both teach which watermark means which season (see itemSeasonOf). */
+  watermark?: string;
 }
 
 export interface ObjectiveExtra {
@@ -275,13 +281,20 @@ export function slimItems(full: Record<string, DestinyInventoryItemDefinition>, 
   const out: Record<string, ItemExtra> = {};
   for (const [hash, d] of Object.entries(full)) {
     const gear = d.itemType === 2 || d.itemType === 3;
-    // Ghost shells, ships, and sparrows: only their studio render, for the Cosmetics tab.
+    // Anything in collections, and every ornament, keeps its season for Records' season filter.
+    const when: ItemExtra = {};
+    if (d.collectibleHash || /skins/.test(d.plug?.plugCategoryIdentifier ?? '')) {
+      if (d.seasonHash) when.seasonHash = d.seasonHash;
+      if (d.iconWatermark) when.watermark = d.iconWatermark;
+    }
+    // Ghost shells, ships, and sparrows: only their studio render and season, for Collections.
     if (COSMETIC_TYPES.has(d.itemType)) {
-      if (d.screenshot) out[hash] = { screenshot: d.screenshot };
+      const x: ItemExtra = { ...(d.screenshot ? { screenshot: d.screenshot } : {}), ...when };
+      if (Object.keys(x).length) out[hash] = x;
       continue;
     }
     if (!gear && !d.plug) continue;
-    const x: ItemExtra = {};
+    const x: ItemExtra = { ...when };
     if (gear) {
       if (d.stats?.statGroupHash) x.statGroupHash = d.stats.statGroupHash;
       const cats = d.sockets?.socketCategories;
@@ -354,7 +367,7 @@ const TABLES = {
 } as const;
 
 /** Bump when a slim table keeps new fields, so cached slim files are rebuilt. */
-const SLIM_VERSION = 12;
+const SLIM_VERSION = 13;
 
 /**
  * Opens the live manifest: its version, and a loader that downloads a table once and keeps it on

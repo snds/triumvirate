@@ -1,14 +1,16 @@
-// The Records screen. One rail on the left is the only navigation: groups (Progress, Weapons,
-// Collections), then the list you're in, then that list's categories. The page head keeps a single
+// The Records screen. One rail on the left is the only navigation: a season picker that scopes
+// the whole page, then groups (Progress, Weapons, Collections), then the list you're in, then
+// that list's categories. The page head keeps a single
 // Show filter whose options fit the list (All / To do / Done for triumphs, All / Missing / Owned
 // for collections). On a narrow screen the rail moves into a sheet behind the list's name.
 // Search uses the app's search box.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { COSMETIC_KINDS, COSMETIC_LABEL, filterNodes, filterRecords, type Cosmetic, type CosmeticKind } from '@triumvirate/core/browser';
+import { COSMETIC_KINDS, COSMETIC_LABEL, filterNodes, filterRecords, type Cosmetic, type CosmeticKind, type SeasonOption } from '@triumvirate/core/browser';
 import type { CharacterRow, ExoticGap, NodeView, RecordView, TitleView } from '@triumvirate/core';
 import { fetchCosmetics, fetchRecords, trackRecord, type RecordsResponse } from '../api.ts';
 import { timeAgo } from '../inventory.ts';
 import { usePref } from '../prefs.ts';
+import { ComboBox, type ComboOption } from '../ui/ComboBox.tsx';
 import { Select, type SelectOption } from '../ui/Select.tsx';
 import { Sheet } from '../ui/Sheet.tsx';
 import { CharacterPicker } from './CharacterPicker.tsx';
@@ -54,6 +56,25 @@ const allRecords = (nodes: NodeView[]) => {
 };
 const doneOf = (records: RecordView[]) => `${records.filter((r) => r.complete).length}/${records.length}`;
 
+/** The season filter: every season, items with none ("General"), or one season by number. */
+type SeasonPick = 'all' | 'general' | number;
+const seasonKey = (p: SeasonPick) => String(p);
+const seasonFromKey = (k: string): SeasonPick => (k === 'all' || k === 'general' ? k : Number(k));
+const inSeason = (pick: SeasonPick, s?: number) => pick === 'all' || (pick === 'general' ? !s : s === pick);
+
+/** A record tree cut to one season; each node recounted from what's left. */
+const seasonNodes = (nodes: NodeView[], pick: SeasonPick): NodeView[] => {
+  if (pick === 'all') return nodes;
+  const walk = (n: NodeView): NodeView | null => {
+    const records = (n.records ?? []).filter((r) => inSeason(pick, r.season));
+    const kids = (n.nodes ?? []).map(walk).filter((x): x is NodeView => !!x);
+    if (!records.length && !kids.length) return null;
+    const all = [...records, ...allRecords(kids)];
+    return { ...n, progress: all.filter((r) => r.complete).length, completion: all.length, records: records.length ? records : undefined, nodes: kids.length ? kids : undefined };
+  };
+  return nodes.map(walk).filter((x): x is NodeView => !!x);
+};
+
 /** Keep only patterns with a Deepsight copy; recount each node from what's left. */
 const onlyDeepsight = (n: NodeView): NodeView | null => {
   const records = (n.records ?? []).filter((r) => r.deepsight);
@@ -83,6 +104,10 @@ export function RecordsView({ characters, characterId, onCharacter, query, onToa
   const [railOpen, setRailOpen] = useState(false);
   const [cosmetics, setCosmetics] = useState<Cosmetic[]>();
   const [cosmeticsError, setCosmeticsError] = useState<string>();
+  const [savedSeason, setSeason] = usePref<SeasonPick>('records.season', 'all');
+  const seasons = data?.seasons ?? [];
+  const season: SeasonPick = typeof savedSeason === 'number' && data && !seasons.some((s) => s.number === savedSeason) ? 'all' : savedSeason;
+  const seasonName = season === 'all' ? undefined : season === 'general' ? 'General' : seasons.find((s) => s.number === season)?.name;
 
   const options = showOptions(dest);
   const show: Show = options.some((o) => o.value === shows[dest]) ? shows[dest]! : 'all';
@@ -127,7 +152,20 @@ export function RecordsView({ characters, characterId, onCharacter, query, onToa
 
   const f = { hideComplete: show === 'open', onlyComplete: show === 'done', query };
   const inGame = data?.tracked.filter((r) => r.trackedInGame) ?? [];
-  const tracked = [...inGame, ...[...mine].map((h) => byHash.get(h)).filter((r): r is RecordView => !!r && !r.trackedInGame)];
+  const tracked = [...inGame, ...[...mine].map((h) => byHash.get(h)).filter((r): r is RecordView => !!r && !r.trackedInGame)]
+    .filter((r) => inSeason(season, r.season));
+
+  // Everything cut to the picked season, before the Show filter: the rail counts read this.
+  const seasonal = useMemo(() => data && {
+    titles: season === 'all' || season === 'general' ? data.titles : [],
+    triumphs: seasonNodes(data.triumphs, season),
+    legacy: seasonNodes(data.legacy, season),
+    catalysts: seasonNodes(data.catalysts ?? [], season),
+    patterns: seasonNodes(data.patterns ?? [], season),
+    nearly: data.nearly.filter((r) => inSeason(season, r.season)),
+    exotics: (data.exotics ?? []).filter((g) => inSeason(season, g.season)),
+  }, [data, season]);
+  const seasonalCosmetics = useMemo(() => cosmetics?.filter((c) => inSeason(season, c.season)), [cosmetics, season]);
   const character = characters.find((c) => c.id === (data?.characterId ?? characterId));
   const shownFor = data && (!data.characterId || data.characterId === characterId || !characterId);
   const card = (r: RecordView, withPath = false) => (
@@ -136,32 +174,32 @@ export function RecordsView({ characters, characterId, onCharacter, query, onToa
 
   // The categories under a tree list, as the Show filter leaves them.
   const trees = useMemo(() => {
-    if (!data) return {} as Partial<Record<Dest, { active: NodeView[]; legacy: NodeView[] }>>;
-    const patterns = show === 'deepsight' && dest === 'patterns' ? (data.patterns ?? []).map(onlyDeepsight).filter((x): x is NodeView => !!x) : data.patterns ?? [];
+    if (!seasonal) return {} as Partial<Record<Dest, { active: NodeView[]; legacy: NodeView[] }>>;
+    const patterns = show === 'deepsight' && dest === 'patterns' ? seasonal.patterns.map(onlyDeepsight).filter((x): x is NodeView => !!x) : seasonal.patterns;
     return {
-      triumphs: { active: filterNodes(data.triumphs, f), legacy: filterNodes(data.legacy, f) },
-      catalysts: { active: filterNodes(data.catalysts ?? [], f), legacy: [] },
+      triumphs: { active: filterNodes(seasonal.triumphs, f), legacy: filterNodes(seasonal.legacy, f) },
+      catalysts: { active: filterNodes(seasonal.catalysts, f), legacy: [] },
       patterns: { active: filterNodes(patterns, show === 'deepsight' ? { query } : f), legacy: [] },
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, show, dest, query]);
+  }, [seasonal, show, dest, query]);
 
   /** The count beside each list in the rail: done of total, or how many. */
   const count = (d: Dest): string | undefined => {
     if (isCollection(d)) {
-      if (!cosmetics) return undefined;
-      const all = cosmetics.filter((c) => c.kind === d);
+      if (!seasonalCosmetics) return undefined;
+      const all = seasonalCosmetics.filter((c) => c.kind === d);
       return `${all.filter((c) => c.owned).length}/${all.length}`;
     }
-    if (!data) return undefined;
+    if (!seasonal) return undefined;
     switch (d) {
-      case 'titles': return `${data.titles.filter((t) => t.complete).length}/${data.titles.length}`;
-      case 'triumphs': return doneOf(allRecords(data.triumphs));
-      case 'catalysts': return doneOf(allRecords(data.catalysts ?? []));
-      case 'patterns': return doneOf(allRecords(data.patterns ?? []));
-      case 'nearly': return String(data.nearly.length);
-      case 'tracked': return tracked.length ? String(tracked.length) : undefined;
-      case 'exotics': return String(data.exotics?.length ?? 0);
+      case 'titles': return `${seasonal.titles.filter((t) => t.complete).length}/${seasonal.titles.length}`;
+      case 'triumphs': return doneOf(allRecords(seasonal.triumphs));
+      case 'catalysts': return doneOf(allRecords(seasonal.catalysts));
+      case 'patterns': return doneOf(allRecords(seasonal.patterns));
+      case 'nearly': return String(seasonal.nearly.length);
+      case 'tracked': return String(tracked.length);
+      case 'exotics': return String(seasonal.exotics.length);
     }
   };
 
@@ -175,8 +213,20 @@ export function RecordsView({ characters, characterId, onCharacter, query, onToa
   const treeNodes = tree ? [...tree.active, ...tree.legacy] : [];
   const currentCat = treeNodes.find((n) => n.hash === category[dest]) ?? treeNodes[0];
 
+  const seasonPicker = (
+    <ComboBox
+      className="records-season"
+      label="Season"
+      labelClassName="records-rail__label"
+      value={seasonKey(season)}
+      options={seasonChoices(seasons)}
+      onChange={(k) => setSeason(seasonFromKey(k))}
+      emptyText="No season matches"
+    />
+  );
   const rail = (
     <RecordsRail
+      seasonPicker={seasonPicker}
       dest={dest}
       count={count}
       tree={tree}
@@ -206,7 +256,7 @@ export function RecordsView({ characters, characterId, onCharacter, query, onToa
         {/* Wide: the list's name. Narrow: the same name opens the rail in a sheet. */}
         <h3 className="records__dest">{LABEL[dest]}</h3>
         <button className="records__dest-button" onClick={() => setRailOpen(true)} aria-haspopup="dialog">
-          {LABEL[dest]}{currentCat && dest !== 'titles' ? <span className="muted"> · {currentCat.name}</span> : null} <Icon name="chevronDown" />
+          {LABEL[dest]}{seasonName ? <span className="muted"> · {seasonName}</span> : null} <Icon name="chevronDown" />
         </button>
         {options.length > 0 && (
           <Select
@@ -233,25 +283,26 @@ export function RecordsView({ characters, characterId, onCharacter, query, onToa
 
         <div className="records__body" aria-label={LABEL[dest]} role="region">
         {isCollection(dest) ? (
-          <CollectionGrid list={cosmetics} error={cosmeticsError} kind={dest} own={show === 'open' ? 'missing' : show === 'done' ? 'owned' : 'all'} query={query} />
+          <CollectionGrid list={seasonalCosmetics} error={cosmeticsError} kind={dest} own={show === 'open' ? 'missing' : show === 'done' ? 'owned' : 'all'} query={query} seasons={seasons} grouped={season === 'all'} />
         ) : (
         <Reveal loading={!shownFor && !error} skeleton={<RecordsSkeleton />} label="Loading records">
-          {data && dest === 'titles' && (
+          {seasonal && dest === 'titles' && seasonal.titles.length === 0 && <p className="empty">Titles aren't tied to a season. Pick All seasons or General to see them.</p>}
+          {data && dest === 'titles' && seasonal!.titles.length > 0 && (
             openTitle !== undefined && data.titles.find((t) => t.hash === openTitle)
               ? <TitleDetail title={data.titles.find((t) => t.hash === openTitle)!} onBack={() => setOpenTitle(undefined)}>
                 <RecordList records={filterRecords(data.titles.find((t) => t.hash === openTitle)!.records, f)} card={card} empty="Nothing left here." />
               </TitleDetail>
-              : <Titles titles={data.titles} show={show} query={query} onOpen={setOpenTitle} />
+              : <Titles titles={seasonal!.titles} show={show} query={query} onOpen={setOpenTitle} />
           )}
-          {data && dest === 'patterns' && <PatternsSummary groups={data.patterns ?? []} />}
+          {seasonal && dest === 'patterns' && <PatternsSummary groups={seasonal.patterns} />}
           {data && tree && (currentCat
             ? <NodeBody node={currentCat} depth={0} card={card} />
-            : <p className="empty">{dest === 'patterns' && show === 'deepsight' ? 'No Deepsight weapons waiting.' : 'Nothing matches.'}</p>)}
-          {data && dest === 'exotics' && <Exotics gaps={data.exotics ?? []} query={query} />}
+            : <p className="empty">{dest === 'patterns' && show === 'deepsight' ? 'No Deepsight weapons waiting.' : seasonName ? `Nothing from ${seasonName} here.` : 'Nothing matches.'}</p>)}
+          {seasonal && dest === 'exotics' && <Exotics gaps={seasonal.exotics} query={query} />}
           {data && dest === 'nearly' && (
             <>
               <p className="muted records__hint">Triumphs at least three-quarters done, closest first.</p>
-              <RecordList records={filterRecords(data.nearly, f)} card={(r) => card(r, true)} empty="Nothing is that close right now." />
+              <RecordList records={filterRecords(seasonal!.nearly, f)} card={(r) => card(r, true)} empty="Nothing is that close right now." />
             </>
           )}
           {data && dest === 'tracked' && (
@@ -272,7 +323,8 @@ export function RecordsView({ characters, characterId, onCharacter, query, onToa
  * The rail: group labels, each list with its count, and under the list you're in, its categories
  * (Triumphs, Catalysts, Patterns). The same component fills the narrow screen's sheet.
  */
-function RecordsRail({ dest, count, tree, currentCat, onPick }: {
+function RecordsRail({ seasonPicker, dest, count, tree, currentCat, onPick }: {
+  seasonPicker: React.ReactNode;
   dest: Dest;
   count: (d: Dest) => string | undefined;
   tree?: { active: NodeView[]; legacy: NodeView[] };
@@ -287,6 +339,7 @@ function RecordsRail({ dest, count, tree, currentCat, onPick }: {
   );
   return (
     <div className="records-rail">
+      {seasonPicker}
       {GROUPS.map((g) => (
         <div key={g.label} className="records-rail__group" role="group" aria-label={g.label}>
           <span className="records-rail__label" aria-hidden>{g.label}</span>
@@ -312,6 +365,15 @@ function RecordsRail({ dest, count, tree, currentCat, onPick }: {
       ))}
     </div>
   );
+}
+
+/** The season picker's options: every season, then General, then each season newest first. */
+function seasonChoices(seasons: SeasonOption[]): ComboOption[] {
+  return [
+    { id: 'all', label: 'All seasons' },
+    { id: 'general', label: 'General', keywords: 'no season evergreen', end: 'No season' },
+    ...seasons.map((s) => ({ id: String(s.number), label: s.name, keywords: `season ${s.number} s${s.number}`, end: `S${s.number}` })),
+  ];
 }
 
 /** Patterns: what you can shape now, and the Deepsight copies you hold ("Has Deepsight" in Show narrows to them). */
