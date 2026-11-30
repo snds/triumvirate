@@ -1,7 +1,7 @@
 // The Vendors screen: every vendor your character can visit, in the game's groups, with what each
 // sells, what it costs against what you hold, and whether you already own it. Rolled weapons and
 // armor open the item dialog with grades, like anything in your inventory.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { filterVendors } from '@triumvirate/core/browser';
 import type { AppraisedItem, CharacterRow, VendorCard, VendorSale } from '@triumvirate/core';
 import { fetchVendors, type VendorsResponse } from '../api.ts';
@@ -171,21 +171,51 @@ function VendorCardView({ vendor: v, data, now, onSelect }: { vendor: VendorCard
   );
 }
 
+/** Art at least this much wider than tall renders at its own aspect ratio instead of squeezed into a square. */
+const WIDE_ART_RATIO = 1.25;
+
+/**
+ * A sale with no rolled-item row (consumables, materials, rank rewards, activity cards).
+ * It has nothing to show under the art except a count, so the info bar is dropped:
+ * the tile is just the art, with the count as a corner badge over it.
+ */
+function SaleTile({ sale: s, label, aspect, onAspect }: { sale: VendorSale; label: string; aspect: number; onAspect: (r: number) => void }) {
+  const measure = (img: HTMLImageElement | null) => {
+    if (img?.complete && img.naturalHeight > 0) onAspect(img.naturalWidth / img.naturalHeight);
+  };
+  const wide = aspect >= WIDE_ART_RATIO;
+  return (
+    <div
+      className={`tile tile--bare${wide ? ' tile--wide' : ''} ${tierClass(s.tier)}`}
+      style={wide ? ({ '--tile-aspect': aspect } as CSSProperties) : undefined}
+      role="img"
+      aria-label={label}
+    >
+      {s.icon && (
+        <img
+          className="tile__icon" src={s.icon} alt="" decoding="async" draggable={false}
+          ref={(img) => { artReady(img); measure(img); }}
+          onLoad={(e) => { artLoaded(e); measure(e.currentTarget); }}
+        />
+      )}
+      {s.watermark && !wide && <img className="tile__watermark" src={s.watermark} alt="" decoding="async" draggable={false} />}
+      {s.quantity > 1 && <span className="tile__count">{compactNumber(s.quantity)}</span>}
+    </div>
+  );
+}
+
 function SaleView({ sale: s, data, onSelect }: { sale: VendorSale; data: VendorsResponse; onSelect: (i: AppraisedItem) => void }) {
   const row = s.rowId ? data.items[s.rowId] : undefined;
   const grade = s.rowId ? data.grades[s.rowId]?.grade : undefined;
   const fits = s.rowId ? data.fits[s.rowId] : undefined;
-  const label = [s.name, s.type, s.owned && 'owned', s.failure].filter(Boolean).join(' · ');
+  const label = [s.quantity > 1 && `${s.quantity.toLocaleString()} ×`, s.name, s.type, s.owned && 'owned', s.failure].filter(Boolean).join(' · ');
+  // Art wider than square (raid and activity cards) gets a wide tile; known only once the image loads.
+  const [aspect, setAspect] = useState(1);
+  const wide = !row && aspect >= WIDE_ART_RATIO;
   return (
-    <li className={`sale${s.failure ? ' is-locked' : ''}${s.owned ? ' is-owned' : ''}`} title={s.failure ? `${s.name}: ${s.failure}` : undefined}>
+    <li className={`sale${s.failure ? ' is-locked' : ''}${s.owned ? ' is-owned' : ''}${wide ? ' is-wide' : ''}`} title={s.failure ? `${s.name}: ${s.failure}` : undefined}>
       <div className="sale__art">
-        {row ? <ItemTile item={row} onSelect={onSelect} /> : (
-          <div className={`tile ${tierClass(s.tier)}`} role="img" aria-label={label}>
-            {s.icon && <img className="tile__icon" src={s.icon} alt="" decoding="async" draggable={false} ref={artReady} onLoad={artLoaded} />}
-            {s.watermark && <img className="tile__watermark" src={s.watermark} alt="" decoding="async" draggable={false} />}
-            {s.quantity > 1 && <span className="tile__power">{compactNumber(s.quantity)}</span>}
-          </div>
-        )}
+        {row ? <ItemTile item={row} onSelect={onSelect} /> : <SaleTile sale={s} label={label} aspect={aspect} onAspect={setAspect} />}
         {s.owned && <span className="sale__owned" title="You own this"><Icon name="check" /></span>}
         {grade && <span className={`sale__grade grade--${grade.toLowerCase()}`} title={`Community grade ${grade}`}>{grade}</span>}
         {s.failure && <span className="sale__lock" aria-hidden><Icon name="lock" filled /></span>}

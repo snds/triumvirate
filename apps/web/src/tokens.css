@@ -367,6 +367,11 @@
   --tile-element-icon: 11px;
   --tile-chip: rgb(0 0 0 / 0.75);
   --tile-element-size: 7px;
+  /* Count badge over the art on tiles with no info bar (vendor consumables, rank rewards). */
+  --tile-count-bg: var(--tile-chip);
+  --tile-count-inset: 2px;
+  /* Wide art (raid and activity cards) keeps its own ratio, capped so one tile can't run away. */
+  --tile-wide-max-ratio: 3;
 
   /* Roll appraiser: popularity grades (F red → S green) and where a perk is favored. */
   /* All six grades sit on step 11 of their hue, so they share one lightness. */
