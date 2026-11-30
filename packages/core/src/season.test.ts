@@ -49,3 +49,22 @@ test('past the last pass rank, the count carries on in the prestige progression'
   };
   assert.deepEqual(seasonSummary(profile as never, { season: tables }).pass, { name: 'Pass', rank: 113, progress: 120, next: 500 });
 });
+
+test('the artifact takes its name from the season, since Bungie leaves an old name on the definition', () => {
+  const t = slimSeason(
+    { 10: { displayProperties: { name: 'Monument of Triumph' }, seasonNumber: 28, artifactItemHash: 50 } }, {}, {},
+    { 40: { displayProperties: { name: 'Implement of Curiosity', icon: '/old.png' }, tiers: [{ items: [{ itemHash: 61 }, { itemHash: 62 }] }] } },
+  );
+  assert.deepEqual(t.artifactPerks, [61, 62]);
+  const profile = {
+    profile: { data: { currentSeasonHash: 10 } },
+    characters: { data: { a: { characterId: 'a', dateLastPlayed: '2026-11-25T00:00:00Z' } } },
+    characterProgressions: { data: { a: { progressions: {}, seasonalArtifact: { artifactHash: 40, pointsUsed: 12 } } } },
+  };
+  const items = { 50: { displayProperties: { name: 'Encrypted Data Disk', icon: '/disk.png' } } } as never;
+  const art = seasonSummary(profile as never, { season: t, items }).artifact;
+  assert.equal(art?.name, 'Encrypted Data Disk');
+  assert.equal(art?.icon, 'https://www.bungie.net/disk.png');
+  // Without the item table (or the season's item), the definition's name still shows.
+  assert.equal(seasonSummary(profile as never, { season: t }).artifact?.name, 'Implement of Curiosity');
+});
