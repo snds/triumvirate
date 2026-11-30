@@ -63,3 +63,17 @@ test('vendors selling weapons without socket data are flagged for a one-vendor f
   const r = { ...response, sales: { data: { ...response.sales.data, 88: { saleItems: { 0: { itemHash: 100, vendorItemIndex: 0 } } } } } };
   assert.deepEqual(vendorsMissingRolls(r, manifest), [88]);
 });
+
+test('with previews, weapons and armor sent without a roll still come through, marked rollUnknown', () => {
+  const m = { ...manifest, items: { ...manifest.items,
+    400: { displayProperties: { name: 'Psi Aeterna IV' }, itemTypeDisplayName: 'Sniper Rifle', itemType: 3, inventory: { tierTypeName: 'Legendary' } },
+    500: { displayProperties: { name: 'Luminopotent Gloves' }, itemTypeDisplayName: 'Gauntlets', itemType: 2, classType: 2, inventory: { tierTypeName: 'Legendary' } },
+  } } as unknown as ManifestTables;
+  const rewards = { sales: { data: { 88: { saleItems: { 0: { itemHash: 400, vendorItemIndex: 0 }, 1: { itemHash: 500, vendorItemIndex: 1 } } } } }, itemComponents: {} } as any;
+  assert.deepEqual(vendorWeapons([{ characterId: 'c1', vendors: rewards }], m, () => 'Zavala', { armor: true }), []);
+  const rows = vendorWeapons([{ characterId: 'c1', vendors: rewards }], m, () => 'Zavala', { armor: true, previews: true, dedupe: false });
+  assert.deepEqual(rows.map((r) => [r.name, r.instanceId, r.rollUnknown]), [['Psi Aeterna IV', 'vendor-88-0', true], ['Luminopotent Gloves', 'vendor-88-1', true]]);
+  // A roll Bungie did send isn't marked.
+  const mixed = vendorWeapons([{ characterId: 'c1', vendors: response }], manifest, () => 'Banshee-44', { previews: true, dedupe: false });
+  assert.equal(mixed.find((r) => r.name === 'Sold Gun')?.rollUnknown, undefined);
+});

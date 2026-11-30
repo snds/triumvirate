@@ -92,6 +92,33 @@ export function VerdictLine({ item }: { item: AppraisedItem }) {
   );
 }
 
+/** Armor 3.0 archetype: its icon and name, and the two stats it rolls highest ("Grenade · Super"). */
+export function ArchetypeLine({ item }: { item: AppraisedItem }) {
+  const a = item.archetype;
+  if (!a) return null;
+  const stats = [a.primary, a.secondary].filter(Boolean).join(' · ');
+  return (
+    <p className="archetype" title={stats ? `Primary stat ${a.primary}${a.secondary ? `, secondary ${a.secondary}` : ''}` : undefined}>
+      {a.icon && <img className="archetype__icon" src={a.icon} alt="" />}
+      <strong>{a.name}</strong>
+      {stats && <span className="archetype__stats">{stats}</span>}
+    </p>
+  );
+}
+
+/** A vendor sale Bungie sent without its roll: say so, instead of an empty card. */
+export function RollUnknownNote({ item }: { item: AppraisedItem }) {
+  if (!item.rollUnknown) return null;
+  return (
+    <p className="roll-unknown">
+      <Icon name="info" />
+      {item.itemType === 3
+        ? 'Bungie doesn\'t show this roll until you get it. All rolls lists every perk it can have.'
+        : 'Bungie doesn\'t show this roll until you get it.'}
+    </p>
+  );
+}
+
 /** Crafted level, kill tracker, and how many other copies you own, as small chips. */
 export function ItemFacts({ item, copies }: { item: AppraisedItem; copies: number }) {
   const facts: { icon: Parameters<typeof Icon>[0]['name']; text: string }[] = [];

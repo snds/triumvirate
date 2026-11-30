@@ -18,7 +18,8 @@ export function vendorWeapons(
   manifest: ManifestTables,
   vendorName: (hash: number) => string,
   /** Also read rolled armor (stats), for the Vendors screen. Off for the roll appraiser. */
-  opts: { armor?: boolean; dedupe?: boolean } = {},
+  /** `previews`: also list weapons and armor Bungie sent without a roll, from their definitions (`rollUnknown`). */
+  opts: { armor?: boolean; dedupe?: boolean; previews?: boolean } = {},
 ): VendorRow[] {
   const dedupe = opts.dedupe ?? true;
   const out: VendorRow[] = [];
@@ -29,19 +30,24 @@ export function vendorWeapons(
       const comps = vendors.itemComponents?.[vendorHash];
       const items: DestinyProfileResponse['profileInventory'] = { data: { items: [] }, privacy: 1 } as never;
       const ids = new Map<string, string>();
+      const unknown = new Set<string>();
       const fake = { instances: {}, sockets: {}, reusablePlugs: {}, stats: {} } as Record<string, Record<string, unknown>>;
       for (const [idx, sale] of Object.entries(set.saleItems ?? {})) {
         const def = manifest.items[sale.itemHash];
         // Only weapons that roll perks (and, when asked, armor that rolls stats).
         const wanted = def?.itemType === 3 || (opts.armor && def?.itemType === 2);
-        if (!wanted || !comps?.sockets?.data?.[Number(idx)]) continue;
+        const sockets = comps?.sockets?.data?.[Number(idx)];
+        // Without sockets there's no roll to read; it can still show as a preview from its definition, when asked.
+        if (!wanted || (!sockets && !opts.previews)) continue;
         const id = `vendor-${vendorHash}-${idx}`;
         ids.set(id, idx);
         (items.data!.items as unknown[]).push({ itemHash: sale.itemHash, itemInstanceId: id, bucketHash: VAULT_BUCKET, state: 0, transferStatus: 2, quantity: 1 });
-        fake.instances![id] = comps.instances?.data?.[Number(idx)];
-        fake.sockets![id] = comps.sockets.data[Number(idx)];
-        fake.reusablePlugs![id] = comps.reusablePlugs?.data?.[Number(idx)];
-        fake.stats![id] = comps.stats?.data?.[Number(idx)];
+        if (sockets) {
+          fake.sockets![id] = sockets;
+          fake.reusablePlugs![id] = comps?.reusablePlugs?.data?.[Number(idx)];
+          fake.stats![id] = comps?.stats?.data?.[Number(idx)];
+        } else unknown.add(id);
+        fake.instances![id] = comps?.instances?.data?.[Number(idx)];
       }
       if (!ids.size) continue;
       const profile = {
@@ -55,7 +61,7 @@ export function vendorWeapons(
         seen.add(key);
         const name = vendorName(vendorHash);
         const { movable: _m, pullOnly: _p, ...rest } = row;
-        out.push({ ...rest, location: name, owner: `vendor:${vendorHash}`, vendorHash, vendorName: name, characterId });
+        out.push({ ...rest, location: name, owner: `vendor:${vendorHash}`, vendorHash, vendorName: name, characterId, ...(unknown.has(row.instanceId!) ? { rollUnknown: true } : {}) });
       }
     }
   }

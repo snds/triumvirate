@@ -126,3 +126,11 @@ test('live-manifest shapes: help pages hidden, placeholders dropped, sub-pages f
   assert.deepEqual(g[0]!.vendors.map((x) => x.name), ['Commander Zavala']);
   assert.deepEqual(g[0]!.vendors[0]!.categories.map((c) => [c.name, c.sales.map((s) => s.name)]), [['Gear', ['Shiny Shader']], ['Weapons', ['Fatebringer']]]);
 });
+
+test('fillCategoryVars fills progress counts and drops unknown ones', async () => {
+  const { fillCategoryVars } = await import('./vendor-screen.ts');
+  assert.equal(fillCategoryVars('Vanguard Armory - Armor ({var:1}/{var:2})', { 1: 3, 2: 5 }), 'Vanguard Armory - Armor (3/5)');
+  assert.equal(fillCategoryVars('Vanguard Armory - Armor ({var:1}/{var:2})', { 1: 3 }), 'Vanguard Armory - Armor');
+  assert.equal(fillCategoryVars('Weapons', {}), 'Weapons');
+  assert.equal(fillCategoryVars('Earned {var:7} times', { 7: 1200 }), 'Earned 1,200 times');
+});

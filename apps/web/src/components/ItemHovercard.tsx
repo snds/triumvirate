@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import type { AppraisedItem } from '@triumvirate/core/browser';
-import { ItemFacts, PerkGrid, StatBars, VerdictLine } from './ItemParts.tsx';
+import { ArchetypeLine, ItemFacts, PerkGrid, RollUnknownNote, StatBars, VerdictLine } from './ItemParts.tsx';
 import { ItemHeader } from './ItemHeader.tsx';
 import { HoverCard } from '../ui/HoverCard.tsx';
 
@@ -15,6 +15,8 @@ export function ItemHovercard({ item, anchor, copies }: { item: AppraisedItem; a
       <div className="hovercard__body">
         <p className="hovercard__where">{item.equipped ? 'Equipped · ' : ''}{item.location}</p>
         <VerdictLine item={item} />
+        <ArchetypeLine item={item} />
+        <RollUnknownNote item={item} />
         <ItemFacts item={item} copies={copies} />
         <PerkGrid item={item} />
         <StatBars item={item} compact />

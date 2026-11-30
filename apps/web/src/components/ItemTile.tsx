@@ -74,6 +74,8 @@ export const ItemTile = memo(function ItemTile({
   const pickable = !!item.movable && !item.equipped && !!item.instanceId;
   const press = useLongPress(() => quick(item));
   const isMoving = !!item.instanceId && moving.has(item.instanceId);
+  // Vendor gear has no power to show (it isn't yours yet), so no info bar under the art.
+  const bare = item.power === undefined && !item.quantity && item.owner.startsWith('vendor:');
   const draggable = !!item.movable && !item.equipped && !isMoving && !selecting;
   const verdict = item.appraisal?.verdict;
   const label = [item.name, item.quantity && `${item.quantity} in the stack`, item.type, item.damage, item.power && `${item.power} power`,
@@ -81,7 +83,7 @@ export const ItemTile = memo(function ItemTile({
   return (
     <button
       type="button"
-      className={`tile tile--${size} ${tierClass(item.tier)}${isMoving ? ' is-moving' : ''}${item.masterworked ? ' is-masterworked' : ''}${selecting ? (isPicked ? ' is-picked' : pickable ? '' : ' is-unpickable') : ''}`}
+      className={`tile tile--${size}${bare ? ' tile--bare' : ''} ${tierClass(item.tier)}${isMoving ? ' is-moving' : ''}${item.masterworked ? ' is-masterworked' : ''}${selecting ? (isPicked ? ' is-picked' : pickable ? '' : ' is-unpickable') : ''}`}
       aria-pressed={selecting && pickable ? isPicked : undefined}
       disabled={selecting && !pickable}
       aria-label={label}

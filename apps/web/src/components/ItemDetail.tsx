@@ -5,7 +5,7 @@ import { ItemHeader } from './ItemHeader.tsx';
 import { OrnamentStrip } from './OrnamentStrip.tsx';
 import { LoreTab } from './LoreTab.tsx';
 import { Icon } from './Icon.tsx';
-import { ItemFacts, PerkCell, PerkGrid, StatBars, VerdictLine } from './ItemParts.tsx';
+import { ArchetypeLine, ItemFacts, PerkCell, PerkGrid, RollUnknownNote, StatBars, VerdictLine } from './ItemParts.tsx';
 import { ItemTile } from './ItemTile.tsx';
 import { useInventory } from '../inventory-context.ts';
 import { TOUCH_QUERY, useMediaQuery } from '../media.ts';
@@ -36,19 +36,21 @@ type Tab = 'roll' | 'all' | 'lore' | 'details';
 export function ItemDetail({ item, onClose, onAsk, copies, onSelect, chatOpen = false }: Props) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const isWeapon = item.itemType === 3;
-  const [tab, setTab] = useState<Tab>('roll');
+  // A vendor weapon with no roll to show opens on its possible perks.
+  const firstTab: Tab = isWeapon && item.rollUnknown ? 'all' : 'roll';
+  const [tab, setTab] = useState<Tab>(firstTab);
   const [preview, setPreview] = useState<OrnamentOption>();
   // A different item resets to its own roll; switching copies keeps the tab you were on.
   const lastHash = useRef(item.itemHash);
   useEffect(() => {
-    if (lastHash.current !== item.itemHash) { setTab('roll'); lastHash.current = item.itemHash; }
-  }, [item.itemHash]);
+    if (lastHash.current !== item.itemHash) { setTab(firstTab); lastHash.current = item.itemHash; }
+  }, [item.itemHash, firstTab]);
   // Land on the close button, so keyboard users start inside the dialog.
   useEffect(() => { closeRef.current?.focus(); }, [item]);
 
   const a = item.appraisal;
   const tabs: { id: Tab; label: string }[] = [
-    { id: 'roll', label: 'This roll' },
+    ...(firstTab === 'roll' ? [{ id: 'roll' as const, label: 'This roll' }] : []),
     ...(isWeapon ? [{ id: 'all' as const, label: 'All rolls' }] : []),
     ...(item.loreHash ? [{ id: 'lore' as const, label: 'Lore' }] : []),
     { id: 'details', label: 'Details' },
@@ -87,6 +89,8 @@ export function ItemDetail({ item, onClose, onAsk, copies, onSelect, chatOpen = 
           {tab === 'roll' && (
             <div className="item-dialog__roll">
               <div className="item-dialog__main">
+                <RollUnknownNote item={item} />
+                <ArchetypeLine item={item} />
                 <ItemFacts item={item} copies={copies.length} />
                 {(isWeapon || item.itemType === 2) && item.instanceId && <OrnamentStrip item={item} preview={preview} onPreview={setPreview} />}
                 {a && (
@@ -135,7 +139,7 @@ export function ItemDetail({ item, onClose, onAsk, copies, onSelect, chatOpen = 
               </aside>
             </div>
           )}
-          {tab === 'all' && <AllRolls item={item} />}
+          {tab === 'all' && <>{firstTab === 'all' && <RollUnknownNote item={item} />}<AllRolls item={item} /></>}
           {tab === 'lore' && item.loreHash && <LoreTab loreHash={item.loreHash} flavorText={item.flavorText} />}
           {tab === 'details' && <Details item={item} />}
         </TabPanel>
