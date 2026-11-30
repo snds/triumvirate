@@ -5,6 +5,7 @@ import { useInventory } from '../inventory-context.ts';
 import { Icon } from './Icon.tsx';
 import { ElementIcon } from './ElementIcon.tsx';
 import { TierDiamonds } from './ItemParts.tsx';
+import { EngramBack, EngramEdge, isEngram, useEngramShape } from './Engram.tsx';
 import type { AppraisedItem, Verdict } from '@triumvirate/core';
 
 // Maps the item's rarity and element to semantic token names.
@@ -75,7 +76,10 @@ export const ItemTile = memo(function ItemTile({
   const press = useLongPress(() => quick(item));
   const isMoving = !!item.instanceId && moving.has(item.instanceId);
   // Vendor gear has no power to show (it isn't yours yet), so no info bar under the art.
-  const bare = item.power === undefined && !item.quantity && item.owner.startsWith('vendor:');
+  const engram = isEngram(item);
+  const [shape, readShape] = useEngramShape(engram ? item.icon : undefined);
+  // Engrams are art only: their border follows the engram, so there is no square bar under it.
+  const bare = engram || (item.power === undefined && !item.quantity && item.owner.startsWith('vendor:'));
   const draggable = !!item.movable && !item.equipped && !isMoving && !selecting;
   const verdict = item.appraisal?.verdict;
   const label = [item.name, item.quantity && `${item.quantity} in the stack`, item.type, item.damage, item.power && `${item.power} power`,
@@ -83,7 +87,7 @@ export const ItemTile = memo(function ItemTile({
   return (
     <button
       type="button"
-      className={`tile tile--${size}${bare ? ' tile--bare' : ''} ${tierClass(item.tier)}${isMoving ? ' is-moving' : ''}${item.masterworked ? ' is-masterworked' : ''}${selecting ? (isPicked ? ' is-picked' : pickable ? '' : ' is-unpickable') : ''}`}
+      className={`tile tile--${size}${bare ? ' tile--bare' : ''}${engram ? ` tile--engram is-${shape}` : ''} ${tierClass(item.tier)}${isMoving ? ' is-moving' : ''}${item.masterworked ? ' is-masterworked' : ''}${selecting ? (isPicked ? ' is-picked' : pickable ? '' : ' is-unpickable') : ''}`}
       aria-pressed={selecting && pickable ? isPicked : undefined}
       disabled={selecting && !pickable}
       aria-label={label}
@@ -105,11 +109,19 @@ export const ItemTile = memo(function ItemTile({
       onPointerEnter={hover ? (e) => { if (e.pointerType === 'mouse') hover.enter(item, e.currentTarget); } : undefined}
       onPointerLeave={(e) => { press.stop(); hover?.leave(); e.currentTarget.style.removeProperty('--mx'); e.currentTarget.style.removeProperty('--my'); }}
     >
-      {item.icon && <img className="tile__icon" src={item.icon} alt="" decoding="async" draggable={false} ref={artReady} onLoad={artLoaded} />}
+      {engram && <EngramBack shape={shape} />}
+      {item.icon && (
+        <img
+          className="tile__icon" src={item.icon} alt="" decoding="async" draggable={false}
+          ref={engram ? (img) => { artReady(img); readShape(img); } : artReady}
+          onLoad={engram ? (e) => { artLoaded(e); readShape(e.currentTarget); } : artLoaded}
+        />
+      )}
       {item.watermark && <img className="tile__watermark" src={item.watermark} alt="" decoding="async" draggable={false} />}
       {item.masterworked && <span className="tile__holofoil" aria-hidden />}
+      {engram && <EngramEdge shape={shape} />}
       <TierDiamonds item={item} className="tile__tier" />
-      {item.power !== undefined && (
+      {!engram && item.power !== undefined && (
         <span className="tile__power">
           {/* Champion stun sits just before the element, like the game's tooltip. */}
           {item.breaker?.icon && <img className="tile__breaker" src={item.breaker.icon} alt={item.breaker.name} title={item.breaker.name} draggable={false} />}
@@ -120,7 +132,8 @@ export const ItemTile = memo(function ItemTile({
         </span>
       )}
       {/* Stacks (materials in the postmaster) show their count where power would go. */}
-      {item.power === undefined && item.quantity && <span className="tile__power">{item.quantity}</span>}
+      {!engram && item.power === undefined && item.quantity && <span className="tile__power">{item.quantity}</span>}
+      {engram && (item.quantity ?? 0) > 1 && <span className="tile__count">{item.quantity}</span>}
       {item.locked && <span className="tile__lock"><Icon name="lock" filled /></span>}
       {isMoving && <span className="tile__moving"><span className="spinner" /></span>}
       {isPicked && <span className="tile__picked"><Icon name="checkCircle" filled /></span>}

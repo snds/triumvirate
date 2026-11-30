@@ -82,6 +82,8 @@
   --size-420: 420px;
   --size-560: 560px;
   --size-720: 720px;
+  --white: rgb(255 255 255);
+  --black: rgb(0 0 0);
   --white-a06: rgb(255 255 255 / 0.06);
   --ink-2-a70: rgb(18 21 26 / 0.7); /* ink-2 at 70% */
   --radius-pill: 999px;
@@ -322,9 +324,18 @@
   --info-card-surface: var(--surface-panel);
   --info-card-section: var(--surface-raised);
   --info-card-shadow: var(--shadow-overlay);
-  /* Postmaster engram row: one cell per slot; empty slots are an outline. */
+  /* Postmaster engram row: one cell per slot; empty slots show Sean's empty-engram drawing. */
   --engram-size: var(--size-36);
-  --engram-empty: var(--border-subtle);
+  --engram-empty-opacity: 0.2;
+  --engram-empty-face: var(--white);
+  --engram-empty-face-opacity: 0.5;
+  --engram-empty-facets: var(--black);
+  --engram-empty-edge: var(--white);
+  /* Engram tiles: the border and state rings follow the engram's outline (Engram.tsx). */
+  --engram-backplate: var(--surface-raised);
+  --engram-focus-gap: 2px;
+  --engram-focus-ring: 2px;
+  --engram-moved-ring: 3px;
   --set-badge-size: var(--size-28);
   --chat-fab-size: 56px;
   --stat-bar: var(--ink-11);

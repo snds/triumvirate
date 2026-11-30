@@ -10,6 +10,7 @@ import { usePref } from '../prefs.ts';
 import { CharacterPicker } from './CharacterPicker.tsx';
 import { Icon } from './Icon.tsx';
 import { ItemTile, artLoaded, artReady } from './ItemTile.tsx';
+import { EngramBack, EngramEdge, isEngram, useEngramShape } from './Engram.tsx';
 import { Reveal, Sk } from './Skeleton.tsx';
 
 const tierClass = (tier?: string) => `tier-${(tier || 'common').toLowerCase()}`;
@@ -180,17 +181,22 @@ const WIDE_ART_RATIO = 1.25;
  * the tile is just the art, with the count as a corner badge over it.
  */
 function SaleTile({ sale: s, label, aspect, onAspect }: { sale: VendorSale; label: string; aspect: number; onAspect: (r: number) => void }) {
+  const engram = isEngram(s);
+  const [shape, readShape] = useEngramShape(engram ? s.icon : undefined);
   const measure = (img: HTMLImageElement | null) => {
     if (img?.complete && img.naturalHeight > 0) onAspect(img.naturalWidth / img.naturalHeight);
+    if (engram) readShape(img);
   };
-  const wide = aspect >= WIDE_ART_RATIO;
+  const wide = !engram && aspect >= WIDE_ART_RATIO;
   return (
     <div
-      className={`tile tile--bare${wide ? ' tile--wide' : ''} ${tierClass(s.tier)}`}
+      className={`tile tile--bare${wide ? ' tile--wide' : ''}${engram ? ` tile--engram is-${shape}` : ''} ${tierClass(s.tier)}`}
       style={wide ? ({ '--tile-aspect': aspect } as CSSProperties) : undefined}
       role="img"
       aria-label={label}
     >
+      {/* Engrams without art (some vendor rewards) still show as an engram: the backplate and border. */}
+      {engram && <EngramBack shape={shape} />}
       {s.icon && (
         <img
           className="tile__icon" src={s.icon} alt="" decoding="async" draggable={false}
@@ -199,6 +205,7 @@ function SaleTile({ sale: s, label, aspect, onAspect }: { sale: VendorSale; labe
         />
       )}
       {s.watermark && !wide && <img className="tile__watermark" src={s.watermark} alt="" decoding="async" draggable={false} />}
+      {engram && <EngramEdge shape={shape} />}
       {s.quantity > 1 && <span className="tile__count">{compactNumber(s.quantity)}</span>}
     </div>
   );
@@ -211,7 +218,7 @@ function SaleView({ sale: s, data, onSelect }: { sale: VendorSale; data: Vendors
   const label = [s.quantity > 1 && `${s.quantity.toLocaleString()} ×`, s.name, s.type, s.owned && 'owned', s.failure].filter(Boolean).join(' · ');
   // Art wider than square (raid and activity cards) gets a wide tile; known only once the image loads.
   const [aspect, setAspect] = useState(1);
-  const wide = !row && aspect >= WIDE_ART_RATIO;
+  const wide = !row && !isEngram(s) && aspect >= WIDE_ART_RATIO;
   return (
     <li className={`sale${s.failure ? ' is-locked' : ''}${s.owned ? ' is-owned' : ''}${wide ? ' is-wide' : ''}`} title={s.failure ? `${s.name}: ${s.failure}` : undefined}>
       <div className="sale__art">

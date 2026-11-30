@@ -3,6 +3,7 @@ import type { AppraisedItem } from '@triumvirate/core/browser';
 import { AmmoIcon } from './AmmoIcon.tsx';
 import { ElementIcon } from './ElementIcon.tsx';
 import { TierDiamonds } from './ItemParts.tsx';
+import { EngramBack, EngramEdge, isEngram, useEngramShape } from './Engram.tsx';
 
 /**
  * The item's identity band, shared by the hovercard and the item dialog: tier diamonds and name,
@@ -25,6 +26,8 @@ export function ItemHeader({ item, size, preview, children }: {
   const shot = size === 'dialog' ? (preview ? preview.screenshot : item.screenshot) : undefined;
   const artState = shot && art?.src === shot ? art.state : 'loading';
   const hasArt = !!shot && artState !== 'failed';
+  const engram = isEngram(item);
+  const [shape, readShape] = useEngramShape(engram ? item.icon : undefined);
   return (
     <header className={`item-header item-header--${size} tier-${tier}${item.itemType === 2 ? ' is-armor' : ''}${item.masterworked ? ' is-masterworked' : ''}${hasArt ? ' has-art' : ''}${hasArt && artState === 'loaded' ? ' is-art-loaded' : ''}`}>
       {hasArt && (
@@ -46,11 +49,13 @@ export function ItemHeader({ item, size, preview, children }: {
       {/* The art, dressed like the inventory tile: watermark, masterwork shimmer, and the
           tier diamonds standing in a column under the release icon. */}
       {item.icon && !hasArt && (
-        <span className="item-header__art">
-          <img src={item.icon} alt="" />
+        <span className={`item-header__art${engram ? ` tile--engram is-${shape}` : ''}`}>
+          {engram && <EngramBack shape={shape} />}
+          <img src={item.icon} alt="" ref={engram ? readShape : undefined} onLoad={engram ? (e) => readShape(e.currentTarget) : undefined} />
           {item.watermark && <img src={item.watermark} alt="" />}
           {item.masterworked && <span className="tile__holofoil" aria-hidden />}
           <TierDiamonds item={item} className="tile__tier" />
+          {engram && <EngramEdge shape={shape} />}
         </span>
       )}
       <div className="item-header__id">
