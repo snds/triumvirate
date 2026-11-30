@@ -331,11 +331,13 @@
   --engram-empty-face-opacity: 0.5;
   --engram-empty-facets: var(--black);
   --engram-empty-edge: var(--white);
-  /* Engram tiles: the border and state rings follow the engram's outline (Engram.tsx). */
-  --engram-backplate: var(--surface-raised);
-  --engram-focus-gap: 2px;
-  --engram-focus-ring: 2px;
-  --engram-moved-ring: 3px;
+  /* Shaped tiles (engrams, boxes): the border and state rings follow the object's outline (ArtShape.tsx). */
+  --shape-backplate: var(--surface-raised);
+  --shape-focus-gap: 2px;
+  --shape-focus-ring: 2px;
+  --shape-moved-ring: 3px;
+  /* Half the vendor corner badge (18px), to center it on an outline's corner. */
+  --shape-badge-half: 9px;
   --set-badge-size: var(--size-28);
   --chat-fab-size: 56px;
   --stat-bar: var(--ink-11);
@@ -465,6 +467,8 @@
   --vendor-icon-size: var(--size-52);
   --vendor-rail-icon: var(--size-24);
   --vendor-cost-icon: 14px;
+  /* Column gap in a vendor category's grid; wide tiles use it to line up with the columns. */
+  --vendor-grid-gap-x: var(--space-2);
   --vendor-rank-bar: var(--accent);
   --vendor-rank-track: var(--surface-hover);
   --vendor-cost-short: var(--danger);

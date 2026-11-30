@@ -5,7 +5,8 @@ import { useInventory } from '../inventory-context.ts';
 import { Icon } from './Icon.tsx';
 import { ElementIcon } from './ElementIcon.tsx';
 import { TierDiamonds } from './ItemParts.tsx';
-import { EngramBack, EngramEdge, isEngram, useEngramShape } from './Engram.tsx';
+import { isEngram } from './Engram.tsx';
+import { ShapeBack, ShapeEdge, shapeClass, shapeStyle, useArtShape } from './ArtShape.tsx';
 import type { AppraisedItem, Verdict } from '@triumvirate/core';
 
 // Maps the item's rarity and element to semantic token names.
@@ -76,10 +77,11 @@ export const ItemTile = memo(function ItemTile({
   const press = useLongPress(() => quick(item));
   const isMoving = !!item.instanceId && moving.has(item.instanceId);
   // Vendor gear has no power to show (it isn't yours yet), so no info bar under the art.
-  const engram = isEngram(item);
-  const [shape, readShape] = useEngramShape(engram ? item.icon : undefined);
-  // Engrams are art only: their border follows the engram, so there is no square bar under it.
-  const bare = engram || (item.power === undefined && !item.quantity && item.owner.startsWith('vendor:'));
+  // Weapons and armor are square art; anything else might be an object on transparency (an engram,
+  // a box) whose border should follow its shape. Named engrams start as one before their art loads.
+  const [shape, readShape] = useArtShape(item.icon, isEngram(item) ? 'classic' : undefined, item.itemType !== 2 && item.itemType !== 3);
+  // Shaped tiles are art only: their border follows the object, so there is no square bar under it.
+  const bare = !!shape || (item.power === undefined && !item.quantity && item.owner.startsWith('vendor:'));
   const draggable = !!item.movable && !item.equipped && !isMoving && !selecting;
   const verdict = item.appraisal?.verdict;
   const label = [item.name, item.quantity && `${item.quantity} in the stack`, item.type, item.damage, item.power && `${item.power} power`,
@@ -87,9 +89,10 @@ export const ItemTile = memo(function ItemTile({
   return (
     <button
       type="button"
-      className={`tile tile--${size}${bare ? ' tile--bare' : ''}${engram ? ` tile--engram is-${shape}` : ''} ${tierClass(item.tier)}${isMoving ? ' is-moving' : ''}${item.masterworked ? ' is-masterworked' : ''}${selecting ? (isPicked ? ' is-picked' : pickable ? '' : ' is-unpickable') : ''}`}
+      className={`tile tile--${size}${bare ? ' tile--bare' : ''}${shapeClass(shape)} ${tierClass(item.tier)}${isMoving ? ' is-moving' : ''}${item.masterworked ? ' is-masterworked' : ''}${selecting ? (isPicked ? ' is-picked' : pickable ? '' : ' is-unpickable') : ''}`}
       aria-pressed={selecting && pickable ? isPicked : undefined}
       disabled={selecting && !pickable}
+      style={shapeStyle(shape)}
       aria-label={label}
       aria-busy={isMoving || undefined}
       data-movable={draggable || undefined}
@@ -109,19 +112,19 @@ export const ItemTile = memo(function ItemTile({
       onPointerEnter={hover ? (e) => { if (e.pointerType === 'mouse') hover.enter(item, e.currentTarget); } : undefined}
       onPointerLeave={(e) => { press.stop(); hover?.leave(); e.currentTarget.style.removeProperty('--mx'); e.currentTarget.style.removeProperty('--my'); }}
     >
-      {engram && <EngramBack shape={shape} />}
+      {shape && <ShapeBack shape={shape} />}
       {item.icon && (
         <img
           className="tile__icon" src={item.icon} alt="" decoding="async" draggable={false}
-          ref={engram ? (img) => { artReady(img); readShape(img); } : artReady}
-          onLoad={engram ? (e) => { artLoaded(e); readShape(e.currentTarget); } : artLoaded}
+          ref={(img) => { artReady(img); readShape(img); }}
+          onLoad={(e) => { artLoaded(e); readShape(e.currentTarget); }}
         />
       )}
       {item.watermark && <img className="tile__watermark" src={item.watermark} alt="" decoding="async" draggable={false} />}
       {item.masterworked && <span className="tile__holofoil" aria-hidden />}
-      {engram && <EngramEdge shape={shape} />}
+      {shape && <ShapeEdge shape={shape} />}
       <TierDiamonds item={item} className="tile__tier" />
-      {!engram && item.power !== undefined && (
+      {!shape && item.power !== undefined && (
         <span className="tile__power">
           {/* Champion stun sits just before the element, like the game's tooltip. */}
           {item.breaker?.icon && <img className="tile__breaker" src={item.breaker.icon} alt={item.breaker.name} title={item.breaker.name} draggable={false} />}
@@ -132,8 +135,8 @@ export const ItemTile = memo(function ItemTile({
         </span>
       )}
       {/* Stacks (materials in the postmaster) show their count where power would go. */}
-      {!engram && item.power === undefined && item.quantity && <span className="tile__power">{item.quantity}</span>}
-      {engram && (item.quantity ?? 0) > 1 && <span className="tile__count">{item.quantity}</span>}
+      {!shape && item.power === undefined && item.quantity && <span className="tile__power">{item.quantity}</span>}
+      {shape && (item.quantity ?? 0) > 1 && <span className="tile__count">{item.quantity}</span>}
       {item.locked && <span className="tile__lock"><Icon name="lock" filled /></span>}
       {isMoving && <span className="tile__moving"><span className="spinner" /></span>}
       {isPicked && <span className="tile__picked"><Icon name="checkCircle" filled /></span>}

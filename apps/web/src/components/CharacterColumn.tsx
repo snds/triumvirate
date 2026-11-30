@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { EmptyEngram, EngramBack, EngramEdge, useEngramShape } from './Engram.tsx';
+import { EmptyEngram } from './Engram.tsx';
+import { ShapeBack, ShapeEdge, shapeClass, shapeStyle, useArtShape } from './ArtShape.tsx';
 import { ENGRAM_BUCKET, ENGRAM_CAPACITY, POSTMASTER_CAPACITY, type AppraisedItem, type CharacterRow } from '@triumvirate/core/browser';
 import { PowerBreakdown, SetBadges } from './CharacterCards.tsx';
 import { groupBySlot, rowOf } from '../inventory.ts';
@@ -120,15 +121,15 @@ export function CharacterColumn({ character, items, postmaster, rank, onSelect }
 
 /** A filled engram slot: the engram with its tier border on the engram's own outline. */
 function EngramSlot({ item, onSelect }: { item: AppraisedItem; onSelect: (i: AppraisedItem) => void }) {
-  const [shape, readShape] = useEngramShape(item.icon);
+  const [shape, readShape] = useArtShape(item.icon, 'classic');
   return (
     <button
-      type="button" role="listitem" className={`engram tile--engram is-${shape} tier-${(item.tier || 'common').toLowerCase()}`}
-      title={item.name} aria-label={item.name} onClick={() => onSelect(item)}
+      type="button" role="listitem" className={`engram${shapeClass(shape)} tier-${(item.tier || 'common').toLowerCase()}`}
+      style={shapeStyle(shape)} title={item.name} aria-label={item.name} onClick={() => onSelect(item)}
     >
-      <EngramBack shape={shape} />
+      {shape && <ShapeBack shape={shape} />}
       {item.icon && <img src={item.icon} alt="" ref={readShape} onLoad={(e) => readShape(e.currentTarget)} />}
-      <EngramEdge shape={shape} />
+      {shape && <ShapeEdge shape={shape} />}
     </button>
   );
 }

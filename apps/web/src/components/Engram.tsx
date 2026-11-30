@@ -1,97 +1,12 @@
-import { useId, useState } from 'react';
 import { ENGRAM_BUCKET } from '@triumvirate/core/browser';
 
-/*
- * Engram silhouettes, drawn as vector outlines so a tile's border, rings, and shadow follow the
- * engram instead of its square art box. Bungie ships two engram shapes, so there are two outlines.
- * Both are on Bungie's 96-unit icon grid; the art box maps onto 0-96 at any tile size.
- */
-export type EngramShape = 'classic' | 'faceted';
-
-const SHAPES: Record<EngramShape, [number, number][]> = {
-  // The dodecahedron seen face on (Legendary, Exotic, Prime, seasonal engrams). Sean's own outline,
-  // from his empty engram slot drawing, so the empty slot and a filled one line up exactly.
-  classic: [
-    [30.46, 7.95], [65.02, 7.95], [72.62, 12.54], [90.43, 43.14], [90.43, 54.99], [73.69, 82.91],
-    [65.02, 88.05], [30.46, 88.05], [21.8, 82.92], [5.06, 54.46], [5.06, 43.66], [22.08, 12.81],
-  ],
-  // The newer full-bleed engram (event and monument weapon engrams): a flat-topped hexagon,
-  // widest a little below center because the top face leans back.
-  faceted: [[20, 6], [76, 6], [96, 53], [73, 90], [23, 90], [0, 53]],
-};
-
-const points = (s: EngramShape) => SHAPES[s].map(([x, y]) => `${x},${y}`).join(' ');
-// app.css repeats these outlines as clip-paths (--engram-clip) for square overlays; keep them in step.
-
 /**
- * Is this an engram? Owned ones say so by type or bucket. Vendor engrams are often dummy items
- * (no type, sometimes no art), so their name is the only reliable sign.
+ * Is this an engram by its data? Owned ones say so by type or bucket; vendor engrams are often dummy
+ * items, so their name is the next sign. Engrams named otherwise (Strange Gift, decryptions, Common
+ * Gear) are caught by their art instead (ArtShape.tsx).
  */
 export function isEngram(i: { itemType?: number; bucketHash?: number; homeBucketHash?: number; name?: string }) {
   return i.itemType === 8 || i.bucketHash === ENGRAM_BUCKET || i.homeBucketHash === ENGRAM_BUCKET || /\bengrams?$/i.test(i.name ?? '');
-}
-
-const known = new Map<string, EngramShape>();
-
-/**
- * Which outline fits this art. The faceted shape fills the box at mid-height and near the top
- * corners, where the classic one is still clear; two alpha samples tell them apart. The art comes
- * through our own /api/bungie-img route, so the canvas can read it. Until then (or with no art,
- * or if reading fails) the classic outline stands in, since that is the shape of the empty slot.
- */
-export function useEngramShape(src?: string) {
-  const [shape, setShape] = useState<EngramShape>(() => (src && known.get(src)) || 'classic');
-  const read = (img: HTMLImageElement | null) => {
-    if (!src || !img?.complete || !img.naturalWidth) return;
-    let s = known.get(src);
-    if (!s) {
-      s = 'classic';
-      try {
-        const c = document.createElement('canvas');
-        c.width = c.height = 96;
-        const g = c.getContext('2d', { willReadFrequently: true });
-        if (g) {
-          g.drawImage(img, 0, 0, 96, 96);
-          const solid = (x: number, y: number) => (g.getImageData(x, y, 1, 1).data[3] ?? 0) > 128;
-          if (solid(1, 53) && solid(21, 9)) s = 'faceted';
-        }
-      } catch { /* a tainted canvas: keep the classic outline */ }
-      known.set(src, s);
-    }
-    if (s !== shape) setShape(s);
-  };
-  return [shape, read] as const;
-}
-
-/**
- * Drawn under the art: the backplate (shows when art is missing or still loading) and the state
- * ring (focus, picked, just moved). The ring is a wide stroke centered on the outline, masked so only
- * a band outside the border and its gap shows: an offset ring that follows the engram, like the
- * square tiles' outline-offset and box-shadow rings.
- */
-export function EngramBack({ shape }: { shape: EngramShape }) {
-  const p = points(shape);
-  const cut = useId();
-  return (
-    <svg className="engram-shape engram-shape--back" viewBox="0 0 96 96" preserveAspectRatio="none" aria-hidden>
-      {/* The gap between the border and a ring is cut out, so whatever is behind the tile shows through. */}
-      <mask id={cut} maskUnits="userSpaceOnUse" x="-48" y="-48" width="192" height="192">
-        <rect x="-48" y="-48" width="192" height="192" fill="white" />
-        <polygon className="engram-shape__cut" points={p} />
-      </mask>
-      <polygon className="engram-shape__ring" points={p} mask={`url(#${cut})`} />
-      <polygon className="engram-shape__fill" points={p} />
-    </svg>
-  );
-}
-
-/** Drawn over the art: the tier border, on the outline. */
-export function EngramEdge({ shape }: { shape: EngramShape }) {
-  return (
-    <svg className="engram-shape engram-shape--edge" viewBox="0 0 96 96" preserveAspectRatio="none" aria-hidden>
-      <polygon className="engram-shape__edge" points={points(shape)} />
-    </svg>
-  );
 }
 
 /**
