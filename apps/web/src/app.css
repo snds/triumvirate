@@ -2764,7 +2764,7 @@ li.title-card { cursor: default; }
 }
 .records-rail__sublabel { padding-top: var(--space-2); }
 .records-rail__item, .records-rail__cat {
-  display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); width: 100%;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); width: 100%;
   min-height: var(--records-rail-item-height); padding: var(--space-1) var(--space-2);
   border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-secondary);
   font: inherit; font-size: var(--font-size-13); text-align: left; cursor: pointer;
