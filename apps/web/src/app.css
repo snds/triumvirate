@@ -329,6 +329,29 @@ html, body, #root { height: 100%; overflow: clip; }
   font-weight: var(--font-weight-semibold);
   line-height: calc(var(--tile-power-height) * var(--s));
 }
+/* Bare tile: art only, no info bar. The count sits on the art as a corner badge. */
+.tile--bare { height: calc(var(--tile-base) * var(--s)); }
+.tile__count {
+  position: absolute;
+  right: calc(var(--tile-count-inset) * var(--s));
+  bottom: calc(var(--tile-count-inset) * var(--s));
+  min-width: calc(var(--tile-power-height) * var(--s));
+  padding: 0 calc(3px * var(--s));
+  border-radius: var(--radius-sm);
+  background: var(--tile-count-bg);
+  color: var(--text-primary);
+  font-size: calc(var(--tile-power-font) * var(--s));
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: calc(var(--tile-power-height) * var(--s));
+  text-align: center;
+}
+/* Wide art keeps its native ratio: same height as a square tile, width follows the image. */
+.tile--wide {
+  --tile-aspect: 1;
+  width: calc(var(--art) * min(var(--tile-aspect), var(--tile-wide-max-ratio)) + 2 * var(--tile-border-width));
+}
+.tile--wide .tile__icon { object-fit: cover; }
 .tile__element { width: calc(var(--tile-element-size) * var(--s)); height: calc(var(--tile-element-size) * var(--s)); border-radius: var(--radius-circle); }
 /* Lock sits on a dark chip so it reads on every tier color, including exotic gold. */
 .tile__lock {
@@ -2570,6 +2593,8 @@ button, a, label, summary, select, [role='button'] { touch-action: manipulation;
 
 .sale { display: grid; justify-items: center; align-content: start; gap: var(--space-1); min-width: 0; text-align: center; }
 .sale__art { position: relative; }
+/* A wide tile takes two grid columns so its name gets the same room as its art. */
+.sale.is-wide { grid-column: span 2; }
 /* Can't be bought yet (rank, prerequisites): still shown, dimmed, with the reason on hover. */
 .sale.is-locked .sale__art .tile { opacity: var(--vendor-locked-opacity); }
 .sale__owned, .sale__lock, .sale__grade {
