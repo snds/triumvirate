@@ -479,7 +479,10 @@
   --title-card-min: 260px;
   --title-icon-size: var(--size-56);
   --record-icon-size: var(--size-40);
-  --records-rail-width: 260px;
+  --records-rail-width: 240px;
+  --records-rail-item-height: var(--size-36);
+  --records-rail-cat-height: var(--size-28);
+  --records-show-width: 132px;
   --record-bar-height: 4px;
   --record-bar-track: var(--surface-hover);
   --record-bar-fill: var(--accent);

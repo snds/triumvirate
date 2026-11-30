@@ -375,26 +375,30 @@ export function markDeepsight(patterns: NodeView[], items: { name: string; deeps
 export interface RecordFilters {
   /** Hide completed triumphs (and nodes left empty by it). */
   hideComplete?: boolean;
+  /** Show only completed triumphs (and nodes that still hold some). */
+  onlyComplete?: boolean;
   /** Case-insensitive match on name or description; a matching category keeps all of its triumphs. */
   query?: string;
 }
 
 const recordHit = (r: RecordView, q: string) => `${r.name} ${r.description ?? ''}`.toLowerCase().includes(q);
 
+const keepState = (r: RecordView, f: RecordFilters) => !(f.hideComplete && r.complete) && !(f.onlyComplete && !r.complete);
+
 /** Filters records by the screen's switches. */
 export function filterRecords(list: RecordView[], f: RecordFilters): RecordView[] {
   const q = f.query?.trim().toLowerCase();
-  return list.filter((r) => !(f.hideComplete && r.complete) && (!q || recordHit(r, q)));
+  return list.filter((r) => keepState(r, f) && (!q || recordHit(r, q)));
 }
 
 /** Filters a node tree; nodes with nothing left drop out. */
 export function filterNodes(nodes: NodeView[], f: RecordFilters): NodeView[] {
   const q = f.query?.trim().toLowerCase();
-  if (!q && !f.hideComplete) return nodes;
+  if (!q && !f.hideComplete && !f.onlyComplete) return nodes;
   const walk = (n: NodeView, keepAll: boolean): NodeView | null => {
     const hit = keepAll || (!!q && n.name.toLowerCase().includes(q));
     const nodes = (n.nodes ?? []).map((x) => walk(x, hit)).filter((x): x is NodeView => !!x);
-    const records = (n.records ?? []).filter((r) => !(f.hideComplete && r.complete) && (!q || hit || recordHit(r, q)));
+    const records = (n.records ?? []).filter((r) => keepState(r, f) && (!q || hit || recordHit(r, q)));
     if (!nodes.length && !records.length) return null;
     return { ...n, ...(nodes.length ? { nodes } : { nodes: undefined }), ...(records.length ? { records } : { records: undefined }) };
   };
