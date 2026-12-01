@@ -33,6 +33,9 @@ const components: Components = {
     }
     return <pre>{children}</pre>;
   },
+  // Never load an image by itself: a web page the model read could ask for one whose address
+  // carries your data. Show it as a link you can choose to open instead.
+  img: ({ src, alt }) => (typeof src === 'string' && src ? <a href={src} target="_blank" rel="noreferrer">{alt || src}</a> : null),
   table: ({ children }) => <div className="md-table"><table>{children}</table></div>,
 };
 

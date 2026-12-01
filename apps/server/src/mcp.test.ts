@@ -69,3 +69,40 @@ test('sign in with PKCE, then list and call tools; refresh rotates; disconnect r
   await app.request(`/api/mcp/${conns.connections[0]!.id}`, { method: 'DELETE' });
   assert.equal((await app.request('/mcp', rpc(next.access_token, { jsonrpc: '2.0', id: 4, method: 'ping' }))).status, 401);
 });
+
+// These paths are open to the internet (they skip Cloudflare Access), so nobody may fill the
+// server's disk or memory through them, or push your own Claude connection out of the list.
+test('registration refuses oversized requests and keeps live connections when it trims', async () => {
+  const app = createMcp({ dataDir: await mkdtemp(join(tmpdir(), 'mcp-')), tools: async () => tools });
+  const many = await app.request('/oauth/register', rpc(undefined, { redirect_uris: Array.from({ length: 50 }, (_, i) => `${redirect}?n=${i}`) }));
+  assert.equal(many.status, 400, 'too many redirect addresses');
+  const long = await app.request('/oauth/register', rpc(undefined, { redirect_uris: [`${redirect}?x=${'a'.repeat(5000)}`] }));
+  assert.equal(long.status, 400, 'one very long redirect address');
+  const huge = await app.request('/oauth/register', rpc(undefined, { client_name: 'x'.repeat(200_000), redirect_uris: [redirect] }));
+  assert.equal(huge.status, 413, 'body over the size limit');
+  const hugeRpc = await app.request('/mcp', rpc('t', { jsonrpc: '2.0', id: 1, method: 'ping', pad: 'x'.repeat(2_000_000) }));
+  assert.equal(hugeRpc.status, 413, 'MCP body over the size limit');
+
+  // Connect for real, then flood registrations: the connected client must survive the trim.
+  const reg = (await (await app.request('/oauth/register', rpc(undefined, { client_name: 'Claude', redirect_uris: [redirect] }))).json()) as { client_id: string };
+  const verifier = 'v'.repeat(50);
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const allow = await app.request('/oauth/authorize', form({ client_id: reg.client_id, redirect_uri: redirect, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256', decision: 'allow' }));
+  const code = new URL(allow.headers.get('location')!).searchParams.get('code')!;
+  const tok = await app.request('/oauth/token', form({ grant_type: 'authorization_code', code, client_id: reg.client_id, redirect_uri: redirect, code_verifier: verifier }));
+  assert.equal(tok.status, 200);
+  for (let i = 0; i < 40; i++) await app.request('/oauth/register', rpc(undefined, { client_name: `spam ${i}`, redirect_uris: [redirect] }));
+  const list = (await (await app.request('/api/mcp')).json()) as { connections: { id: string }[] };
+  assert.ok(list.connections.some((x) => x.id === reg.client_id), 'connected client was evicted');
+  const again = await app.request('/oauth/authorize?' + new URLSearchParams({ client_id: reg.client_id, redirect_uri: redirect, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256' }));
+  assert.equal(again.status, 200, 'connected client can still re-approve');
+});
+
+test('the consent page cannot be framed by another site', async () => {
+  const app = createMcp({ dataDir: await mkdtemp(join(tmpdir(), 'mcp-')), tools: async () => tools });
+  const reg = (await (await app.request('/oauth/register', rpc(undefined, { redirect_uris: [redirect] }))).json()) as { client_id: string };
+  const res = await app.request('/oauth/authorize?' + new URLSearchParams({ client_id: reg.client_id, redirect_uri: redirect, response_type: 'code', code_challenge: 'c', code_challenge_method: 'S256' }));
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/);
+  assert.equal(res.headers.get('x-frame-options'), 'DENY');
+});
