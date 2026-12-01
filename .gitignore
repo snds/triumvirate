@@ -3,3 +3,4 @@ node_modules/
 .data/
 *.log
 dist/
+docs/performance/fixture/

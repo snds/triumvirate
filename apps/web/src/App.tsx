@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { collectPostmaster, equipItem, failKind, fetchDigest, fetchInventory, logout, moveItem, setLocked, type ActionResult, type FailKind, type Inventory } from './api.ts';
 import { SignInScreen, StatusScreen, type SignInReason } from './components/StatusScreen.tsx';
 import { duplicateWeaponHashes, matches, timeAgo, type Kind } from './inventory.ts';
@@ -131,7 +131,6 @@ export function App() {
     return () => window.removeEventListener('resize', onResize);
   }, []);
   const [, tick] = useState(0);
-  const [hovered, setHovered] = useState<{ item: AppraisedItem; anchor: Element } | null>(null);
 
   // Hovercard: a short delay so sweeping the mouse across the grid doesn't flash cards.
   const closeDetail = useCallback(() => setSelected(null), []);
@@ -139,14 +138,18 @@ export function App() {
   const [about, setAbout] = useState<{ id: number; item: AppraisedItem }>();
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const mainRef = useRef<HTMLElement>(null);
+  // The hovered item lives in HoverLayer, not here: showing or moving the card then re-renders
+  // only the card, not the whole app and its thousand tiles.
+  const showHover = useRef<(h: Hovered | null) => void>(() => {});
+  const hoverShown = useRef(false);
   const hoverApi = useMemo<HoverApi>(() => ({
     enter: (item, anchor) => {
       clearTimeout(hoverTimer.current);
-      hoverTimer.current = setTimeout(() => setHovered({ item, anchor }), 350);
+      hoverTimer.current = setTimeout(() => showHover.current({ item, anchor }), 350);
     },
     leave: () => {
       clearTimeout(hoverTimer.current);
-      setHovered(null);
+      if (hoverShown.current) showHover.current(null);
     },
   }), []);
 
@@ -586,7 +589,7 @@ export function App() {
         ? <StatusBanner kind="offline-copy" syncedAt={inv.syncedAt} />
         : loadFail && <StatusBanner kind={loadFail.kind} message={loadFail.message} syncedAt={inv.syncedAt} onRetry={retryRefresh} />}
 
-      <main ref={mainRef} className={`main${selecting && compact ? ' main--selecting' : ''}`} onScroll={hovered ? hoverApi.leave : undefined}>
+      <main ref={mainRef} className={`main${selecting && compact ? ' main--selecting' : ''}`} onScroll={hoverApi.leave}>
         {view === 'inventory' ? (
           <>
           {compact && (
@@ -773,7 +776,7 @@ export function App() {
           onSelectMore={compact ? (item) => { setQuickId(undefined); inventoryApi.pick(item); } : undefined}
         />
       )}
-      {hovered && !selected && !dragging && !compact && <ItemHovercard item={hovered.item} anchor={hovered.anchor} copies={copiesOf(hovered.item).length} />}
+      <HoverLayer show={showHover} shown={hoverShown} hidden={!!selected || !!dragging || compact} copiesOf={copiesOf} />
       {drag.ghost}
       {toast && (
         <div className={`toast${toast.ok ? ' toast--ok' : ''}`} role={toast.ok ? 'status' : 'alert'} key={toast.id}>
@@ -819,3 +822,23 @@ function fabNote(s: ChatStatus) {
   if (s.unread) return `${s.unread} new ${s.unread === 1 ? 'answer' : 'answers'}`;
   return s.active ? 'conversation open' : '';
 }
+
+type Hovered = { item: AppraisedItem; anchor: Element };
+
+/**
+ * Owns the hovered item so the card can come and go without re-rendering the app around it.
+ * The app's hover api calls `show`; `shown` tells it whether there is a card to take down.
+ */
+const HoverLayer = memo(function HoverLayer({ show, shown, hidden, copiesOf }: {
+  show: React.RefObject<(h: Hovered | null) => void>;
+  shown: React.RefObject<boolean>;
+  hidden: boolean;
+  copiesOf: (item: AppraisedItem) => AppraisedItem[];
+}) {
+  const [hovered, setHovered] = useState<Hovered | null>(null);
+  useLayoutEffect(() => {
+    show.current = (h) => { shown.current = !!h; setHovered(h); };
+    return () => { show.current = () => {}; shown.current = false; };
+  }, [show, shown]);
+  return hovered && !hidden ? <ItemHovercard item={hovered.item} anchor={hovered.anchor} copies={copiesOf(hovered.item).length} /> : null;
+});
