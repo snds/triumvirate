@@ -782,8 +782,11 @@ body.is-dragging-item .tile { pointer-events: none; }
 }
 
 /* Hover lift: the tile grows a little, casts a shadow, and leans toward the pointer.
-   --mx and --my run from -1 to 1 across the tile and are set as the pointer moves. */
-.tile { transition: transform var(--motion-fast) var(--motion-move), box-shadow var(--motion-fast) var(--motion-move); }
+   --mx and --my run from -1 to 1 across the tile and are set as the pointer moves.
+   Isolation keeps the holofoil's blend mode inside its own tile. Without it the browser has to
+   composite every tile that sits on top of a blended one as its own layer (about 170 layers on
+   a full vault), and re-sorting those layers on every hover frame is what made hovers crawl. */
+.tile { isolation: isolate; transition: transform var(--motion-fast) var(--motion-move), box-shadow var(--motion-fast) var(--motion-move); }
 @media (hover: hover) {
   .tile:hover {
     z-index: 2;
@@ -3159,6 +3162,10 @@ li.title-card { cursor: default; }
 .tile--shaped:focus-visible { outline: none; --shape-gap: var(--shape-focus-gap); --shape-ring: var(--shape-focus-ring); --shape-ring-color: var(--accent); }
 .tile--shaped.is-picked { --shape-gap: var(--shape-focus-gap); --shape-ring: var(--shape-focus-ring); --shape-ring-color: var(--tile-picked-ring); }
 .drag-ghost.tile--shaped { filter: drop-shadow(0 12px 14px rgb(0 0 0 / 0.55)); }
+/* The ghost is a .tile, so it inherited the tile's hover transition: every pointer move then
+   eased over 120 ms and the ghost trailed the cursor. It must follow the pointer exactly.
+   This sits after the shaped-tile transition above so it wins for shaped ghosts too. */
+.tile.drag-ghost { transition: none; }
 /* Just moved: the same gold ring and glow as other tiles, on the outline. */
 [data-just-moved].tile--shaped { animation: shape-just-moved 2.4s ease-out; --shape-ring: var(--shape-moved-ring); --shape-ring-color: var(--accent); }
 [data-just-moved].tile--shaped .art-shape__ring { animation: shape-ring-fade 2.4s ease-out forwards; }
