@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AppraisedItem } from '@triumvirate/core/browser';
-import { deleteChat, getChat, listChats, newChatId, type ChatSummary } from '../api.ts';
+import { archiveChat, chatImageUrl, deleteChat, getChat, listChats, newChatId, type ChatImage, type ChatSummary, type ChatTurn } from '../api.ts';
 import { useAgentChat, type Pending } from '../chat-session.ts';
+import { toMarkdown, userBlocks } from '../composer-text.ts';
+import { ChatComposer, type ComposerHandle } from './ChatComposer.tsx';
 import { usePref } from '../prefs.ts';
 import { timeAgo } from '../inventory.ts';
 import { Mark } from './Mark.tsx';
@@ -47,12 +49,16 @@ export function AgentPanel({ enabled, open, about, onClose, onStatus, width, onW
 }) {
   // The item this conversation is about, if it was started from an item dialog.
   const [subject, setSubject] = useState<AppraisedItem | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [draft, setDraft] = useState('');
+  const composer = useRef<ComposerHandle>(null);
   // The open conversation, remembered so a reload picks up where you left off.
   const [chatId, setChatId] = usePref<string>('chatId', newChatId());
-  const { turns, setTurns, pending, error, setError, busy, send: sendTurn } = useAgentChat(chatId, () => { follow.current = true; });
+  const { turns, setTurns, pending, error, setError, busy, send: sendTurn, stop } = useAgentChat(chatId, () => { follow.current = true; });
   const [history, setHistory] = useState<ChatSummary[] | null>(null);
+  /** Past chats shows the recent list or the archive. */
+  const [showArchived, setShowArchived] = useState(false);
+  /** How many saved (unarchived) chats there are, for the badge on Past chats. */
+  const [chatCount, setChatCount] = useState(0);
+  const [dropping, setDropping] = useState(false);
   const restored = useRef(false);
   /** Set when turns come back from a saved chat, so its old answers don't count as new. */
   const restoring = useRef(false);
@@ -62,10 +68,28 @@ export function AgentPanel({ enabled, open, about, onClose, onStatus, width, onW
     getChat(chatId).then((c) => { restoring.current = true; setTurns((t) => (t.length ? t : c.turns)); }).catch(() => { /* not saved yet */ });
   }, [chatId, enabled]);
 
-  const startNew = () => { setTurns([]); setError(''); setChatId(newChatId()); setHistory(null); setSubject(null); };
+  // A new chat mid-answer stops the answer first; what was written so far is kept in the old chat.
+  const startNew = () => { stop(); setTurns([]); setError(''); setChatId(newChatId()); setHistory(null); setSubject(null); composer.current?.focus(); };
+  const countFrom = (list: ChatSummary[]) => setChatCount(list.filter((c) => !c.archived).length);
   const openHistory = async () => {
     setError('');
-    try { setHistory(await listChats()); } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    try { const list = await listChats(); countFrom(list); setHistory(list); } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+  };
+  // The badge count: read when the chat turns on and again after each answer is saved.
+  useEffect(() => {
+    if (!enabled || busy) return;
+    const t = setTimeout(() => { listChats().then(countFrom).catch(() => {}); }, turns.length ? 800 : 0);
+    return () => clearTimeout(t);
+  }, [enabled, busy, turns.length]);
+  const setArchived = async (id: string, archived: boolean) => {
+    try {
+      await archiveChat(id, archived);
+      setHistory((h) => {
+        const next = h && h.map((c) => (c.id === id ? { ...c, archived: archived || undefined } : c));
+        if (next) countFrom(next);
+        return next;
+      });
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
   };
   const openChat = async (id: string) => {
     try {
@@ -80,7 +104,11 @@ export function AgentPanel({ enabled, open, about, onClose, onStatus, width, onW
   };
   const removeChat = async (id: string) => {
     await deleteChat(id);
-    setHistory((h) => h && h.filter((c) => c.id !== id));
+    setHistory((h) => {
+      const next = h && h.filter((c) => c.id !== id);
+      if (next) countFrom(next);
+      return next;
+    });
     if (id === chatId) { setTurns([]); setChatId(newChatId()); }
   };
   const logRef = useRef<HTMLDivElement>(null);
@@ -100,13 +128,14 @@ export function AgentPanel({ enabled, open, about, onClose, onStatus, width, onW
     el.scrollTop = el.scrollHeight;
   }, [turns, pending]);
 
-  const send = (text: string) => {
-    const q = text.trim();
-    if (!q || busy) return;
-    setDraft('');
+  const send = async (text: string, images: ChatImage[] = []) => {
+    const q = toMarkdown(text.trim());
+    if ((!q && !images.length) || busy) return;
     // The agent finds gear by name, so a question about the subject item that doesn't name it gets it added.
-    const named = !subject || q.toLowerCase().includes(subject.name.toLowerCase());
-    return sendTurn(named ? q : `About my ${subject.name}${subject.power ? ` (${subject.power})` : ''}: ${q}`);
+    const named = !subject || !q || q.toLowerCase().includes(subject.name.toLowerCase());
+    const unsent = await sendTurn(named ? q : `About my ${subject.name}${subject.power ? ` (${subject.power})` : ''}: ${q}`, images);
+    // Stopped before any answer: the question goes back in the box to edit and resend.
+    if (unsent) composer.current?.restore(text, unsent.images);
   };
 
   // "Ask about this item": start a fresh chat about it (unless this one is already about it, still empty).
@@ -135,7 +164,25 @@ export function AgentPanel({ enabled, open, about, onClose, onStatus, width, onW
   useEffect(() => { onStatus({ active: turns.length > 0, busy, unread }); }, [turns.length, busy, unread, onStatus]);
 
   // Opening the chat puts the cursor in the message box.
-  useEffect(() => { if (open && enabled) inputRef.current?.focus(); }, [open, enabled, about?.id]);
+  useEffect(() => { if (open && enabled) composer.current?.focus(); }, [open, enabled, about?.id]);
+
+  // Screenshots dropped anywhere on the panel attach to the message. Only file drags count, so
+  // dragging gear around the app (pointer-based, not HTML drag and drop) never lights this up.
+  const hasFiles = (e: React.DragEvent) => enabled && !history && e.dataTransfer.types.includes('Files');
+  const dropProps = {
+    onDragEnter: (e: React.DragEvent) => { if (hasFiles(e)) { e.preventDefault(); setDropping(true); } },
+    onDragOver: (e: React.DragEvent) => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } },
+    onDragLeave: (e: React.DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false); },
+    onDrop: (e: React.DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      setDropping(false);
+      composer.current?.addFiles(e.dataTransfer.files);
+      composer.current?.focus();
+    },
+  };
+  const shown = history?.filter((c) => !!c.archived === showArchived) ?? [];
+  const archivedCount = history?.filter((c) => c.archived).length ?? 0;
 
   return (
     <aside
@@ -143,7 +190,14 @@ export function AgentPanel({ enabled, open, about, onClose, onStatus, width, onW
       aria-label="Ask Triumvirate"
       hidden={!open}
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}
+      {...dropProps}
     >
+      {dropping && (
+        <div className="agent__drop" aria-hidden="true">
+          <Icon name="attachImage" />
+          <span>Drop screenshots to attach</span>
+        </div>
+      )}
       <ResizeHandle width={width} onWidth={onWidth} />
       <header className="agent__header">
         {history ? (
@@ -151,7 +205,7 @@ export function AgentPanel({ enabled, open, about, onClose, onStatus, width, onW
             <Icon name="back" />
           </button>
         ) : null}
-        <strong className="agent__title">{history ? 'Past chats' : 'Ask Triumvirate'}</strong>
+        <strong className="agent__title">{history ? (showArchived ? 'Archived chats' : 'Past chats') : 'Ask Triumvirate'}</strong>
         {subject && !history && (
           <span className="chip agent__subject" title={`This chat is about your ${subject.name}`}>
             {subject.icon && <img src={subject.icon} alt="" />}
@@ -162,20 +216,21 @@ export function AgentPanel({ enabled, open, about, onClose, onStatus, width, onW
         <span className="agent__tools">
           <button
             className={`icon-button${history ? ' is-selected' : ''}`}
-            onClick={() => (history ? setHistory(null) : void openHistory())}
-            disabled={busy || !enabled}
+            onClick={() => (history ? setHistory(null) : (setShowArchived(false), void openHistory()))}
+            disabled={!enabled}
             aria-pressed={!!history}
-            aria-label="Past chats"
+            aria-label={chatCount ? `Past chats (${chatCount})` : 'Past chats'}
             title="Past chats"
           >
             <Icon name="history" />
+            {chatCount > 0 && !history && <span className="agent__count count-badge count-badge--neutral">{chatCount > 99 ? '99+' : chatCount}</span>}
           </button>
           <button
             className="icon-button"
             onClick={startNew}
-            disabled={busy || (turns.length === 0 && !history)}
+            disabled={turns.length === 0 && !busy && !history}
             aria-label="New chat"
-            title="New chat"
+            title={busy ? 'New chat (stops this answer)' : 'New chat'}
           >
             <Icon name="newChat" />
           </button>
@@ -190,13 +245,25 @@ export function AgentPanel({ enabled, open, about, onClose, onStatus, width, onW
       </p>
       {history && (
         <div className="agent__history">
-          {history.length === 0 && <p className="muted agent__empty">No saved chats yet. Each chat is saved after every answer.</p>}
+          {shown.length === 0 && (
+            <p className="muted agent__empty">
+              {showArchived ? 'No archived chats.' : 'No saved chats yet. Each chat is saved after every answer.'}
+            </p>
+          )}
           <ul className="chat-list">
-            {history.map((c) => (
+            {shown.map((c) => (
               <li key={c.id} className={`chat-list__item${c.id === chatId ? ' is-current' : ''}`}>
                 <button className="chat-list__open" onClick={() => void openChat(c.id)}>
                   <span className="chat-list__title">{c.title}</span>
                   <span className="chat-list__meta">{timeAgo(c.updatedAt)} · {Math.ceil(c.turnCount / 2)} {c.turnCount > 2 ? 'questions' : 'question'}</span>
+                </button>
+                <button
+                  className="icon-button"
+                  onClick={() => void setArchived(c.id, !c.archived)}
+                  aria-label={`${c.archived ? 'Unarchive' : 'Archive'} "${c.title}"`}
+                  title={c.archived ? 'Unarchive' : 'Archive'}
+                >
+                  <Icon name={c.archived ? 'unarchive' : 'archive'} />
                 </button>
                 <button className="icon-button" onClick={() => void removeChat(c.id)} aria-label={`Delete "${c.title}"`} title="Delete">
                   <Icon name="delete" />
@@ -204,6 +271,12 @@ export function AgentPanel({ enabled, open, about, onClose, onStatus, width, onW
               </li>
             ))}
           </ul>
+          {(showArchived || archivedCount > 0) && (
+            <button className="button button--quiet agent__archive-toggle" onClick={() => setShowArchived((a) => !a)}>
+              <Icon name={showArchived ? 'back' : 'archive'} />
+              {showArchived ? 'Back to recent chats' : `Archived (${archivedCount})`}
+            </button>
+          )}
         </div>
       )}
       <div className="agent__log" ref={logRef} onScroll={onLogScroll} hidden={!!history}>
@@ -225,27 +298,49 @@ export function AgentPanel({ enabled, open, about, onClose, onStatus, width, onW
         )}
         {turns.map((t, n) =>
           t.role === 'user'
-            ? <div key={n} className="bubble bubble--user">{t.content}</div>
-            : <div key={n} className="reply"><ChatMarkdown text={t.content} /></div>,
+            ? <UserBubble key={n} turn={t} />
+            : (
+              <div key={n} className="reply">
+                <ChatMarkdown text={t.content} />
+                {t.stopped && <p className="reply__stopped"><Icon name="stop" />Stopped</p>}
+              </div>
+            ),
         )}
         {pending && <Working pending={pending} />}
         {error && <p className="error">{error}</p>}
       </div>
-      {enabled && <form
-        className="agent__form"
-        onSubmit={(e) => { e.preventDefault(); void send(draft); }}
-      >
-        <input
-          ref={inputRef}
-          className="search"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+      {enabled && (
+        <ChatComposer
+          ref={composer}
+          busy={busy}
+          onSend={(text, images) => void send(text, images)}
+          onStop={stop}
           placeholder={subject ? `Ask about ${subject.name}…` : 'Ask about your vault…'}
-          aria-label="Message"
         />
-        <button className="button button--primary" disabled={busy || !draft.trim()}>Send</button>
-      </form>}
+      )}
     </aside>
+  );
+}
+
+/** Your message: its pictures, then the text with any lists shown as lists. */
+function UserBubble({ turn }: { turn: ChatTurn }) {
+  return (
+    <div className="bubble bubble--user">
+      {turn.images && turn.images.length > 0 && (
+        <div className="bubble__images">
+          {turn.images.map((img) => (
+            <a key={img.id} href={chatImageUrl(img.id)} target="_blank" rel="noreferrer" title="Open full size">
+              <img src={chatImageUrl(img.id)} alt="Attached screenshot" loading="lazy" />
+            </a>
+          ))}
+        </div>
+      )}
+      {userBlocks(turn.content).map((b, n) =>
+        b.type === 'p' ? <p key={n}>{b.text}</p>
+          : b.type === 'ul' ? <ul key={n}>{b.items.map((it, i) => <li key={i}>{it}</li>)}</ul>
+            : <ol key={n} start={b.start}>{b.items.map((it, i) => <li key={i}>{it}</li>)}</ol>,
+      )}
+    </div>
   );
 }
 

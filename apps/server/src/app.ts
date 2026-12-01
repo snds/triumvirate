@@ -24,7 +24,8 @@ import type { Store, Snapshot } from './store.ts';
 import { createMcp, type McpTool } from './mcp.ts';
 import { buildTools, streamAgent, type AgentCommunity, type AgentContext, type AgentEvent, type ChatTurn } from './agent.ts';
 import { stream } from 'hono/streaming';
-import { createChatStore, validChatId } from './chats.ts';
+import { createChatStore, MAX_IMAGE_BYTES, validChatId } from './chats.ts';
+import { createDimReader, describeDimLoadout, findDimLinks } from './dim.ts';
 import { createCommunity } from './community.ts';
 import { createLoadoutStore, validLoadoutId } from './loadouts.ts';
 import { createDigestStore, localDate, validDigestDate } from './digests.ts';
@@ -69,6 +70,8 @@ export interface AppDeps {
   digestHour?: number;
   /** Web Push for the morning alert; alerts are off when absent. */
   push?: Push;
+  /** Fetch for reading DIM share links; tests pass a fake. */
+  dimFetch?: typeof fetch;
   /** Minutes between watch list checks (vendors and drops); off when unset. */
   watchMinutes?: number;
 }
@@ -348,22 +351,63 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
     },
   }));
 
+  // Saved conversations and their attached images, on this server so every device sees the same list.
+  const chats = createChatStore(store.dataDir);
+  const readDim = createDimReader(deps.dimFetch);
+
+  /**
+   * DIM loadout links in the chat, read and summarized ahead of the model so it sees the build
+   * itself, not just a URL. The block goes only to the model; the saved chat keeps the plain link.
+   */
+  const withDimLoadouts = async (history: ChatTurn[], status: (text: string) => void): Promise<ChatTurn[]> => {
+    const out: ChatTurn[] = [];
+    for (const t of history) {
+      const links = t.role === 'user' ? findDimLinks(t.content).slice(0, 3) : [];
+      if (!links.length) { out.push(t); continue; }
+      const blocks: string[] = [];
+      for (const link of links) {
+        if (t === history.at(-1)) status('Reading the DIM loadout');
+        try {
+          const summary = describeDimLoadout(await readDim(link), manifest ?? (await loadManifestCached(createHttpClient(cfg.apiKey))), lastView?.items ?? []);
+          blocks.push(`<dim_loadout url="${link}">\n${JSON.stringify(summary)}\n</dim_loadout>`);
+        } catch (err) {
+          blocks.push(`<dim_loadout url="${link}" error="${(err instanceof Error ? err.message : String(err)).replace(/"/g, "'")}" />`);
+        }
+      }
+      out.push({ ...t, content: `${t.content}\n\n${blocks.join('\n')}` });
+    }
+    return out;
+  };
+
   app.post('/api/agent', async (c) => {
     if (!deps.anthropic) return c.json({ error: 'Add ANTHROPIC_API_KEY to .env to turn on the agent.' }, 400);
     if (!(await ensureView())) return c.json({ signedIn: false }, 401);
     const body = (await c.req.json()) as { messages?: ChatTurn[] };
-    const history = (body.messages ?? []).filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content);
+    const history = (body.messages ?? [])
+      .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && (m.content || m.images?.length))
+      .map((m) => ({ role: m.role, content: m.content, ...(m.role === 'user' && m.images?.length ? { images: m.images.slice(0, 6) } : {}) }));
     if (history.at(-1)?.role !== 'user') return c.json({ error: 'The last message must be from you.' }, 400);
     const client = deps.anthropic;
     // Newline-delimited JSON events, so the chat can show progress as it happens.
     c.header('Content-Type', 'application/x-ndjson');
     c.header('Cache-Control', 'no-cache');
     return stream(c, async (out) => {
-      const send = (e: AgentEvent) => out.write(JSON.stringify(e) + '\n');
+      // Stop in the chat closes the request; that cancels the model call so it stops spending tokens.
+      const stop = new AbortController();
+      out.onAbort(() => stop.abort());
+      const send = (e: AgentEvent) => (stop.signal.aborted ? undefined : out.write(JSON.stringify(e) + '\n'));
       try {
-        const text = await streamAgent(client, () => lastView!, history, (e) => void send(e));
+        const messages = await withDimLoadouts(history, (text) => void send({ type: 'status', text }));
+        const text = await streamAgent(client, () => lastView!, messages, (e) => void send(e), {
+          signal: stop.signal,
+          loadImage: async (img) => {
+            const hit = await chats.readImage(img.id);
+            return hit && { data: hit.bytes.toString('base64'), mediaType: hit.mediaType };
+          },
+        });
         await send({ type: 'done', text });
       } catch (err) {
+        if (stop.signal.aborted) return;
         console.error(err);
         await send({ type: 'error', message: err instanceof Error ? err.message : String(err) });
       }
@@ -838,8 +882,6 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
     return c.json(await community.weapon(hash));
   });
 
-  // Saved conversations. Local, single user, so no sign-in check beyond the server only listening on 127.0.0.1.
-  const chats = createChatStore(store.dataDir);
   app.get('/api/chats', async (c) => c.json(await chats.list()));
   app.get('/api/chats/:id', async (c) => {
     const chat = await chats.get(c.req.param('id'));
@@ -849,14 +891,50 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
     const id = c.req.param('id');
     if (!validChatId(id)) return c.json({ error: 'Bad chat id.' }, 400);
     const body = (await c.req.json().catch(() => ({}))) as { turns?: ChatTurn[] };
-    const turns = (body.turns ?? []).filter((t) => (t.role === 'user' || t.role === 'assistant') && typeof t.content === 'string');
+    const turns = (body.turns ?? [])
+      .filter((t) => (t.role === 'user' || t.role === 'assistant') && typeof t.content === 'string')
+      .map((t) => ({
+        role: t.role, content: t.content,
+        ...(t.role === 'assistant' && t.stopped === true ? { stopped: true } : {}),
+        ...(Array.isArray(t.images) && t.images.length
+          ? { images: t.images.filter((i) => typeof i?.id === 'string' && typeof i.mediaType === 'string').map((i) => ({ id: i.id, mediaType: i.mediaType })) }
+          : {}),
+      }));
     if (turns.length === 0) return c.json({ error: 'Nothing to save.' }, 400);
     const { turns: _, ...summary } = await chats.save(id, turns);
     return c.json(summary);
   });
+  app.patch('/api/chats/:id', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { archived?: boolean };
+    if (typeof body.archived !== 'boolean') return c.json({ error: 'Send { archived: true | false }.' }, 400);
+    const chat = await chats.setArchived(c.req.param('id'), body.archived);
+    if (!chat) return c.json({ error: 'Chat not found.' }, 404);
+    const { turns, ...summary } = chat;
+    return c.json({ ...summary, turnCount: turns.length });
+  });
   app.delete('/api/chats/:id', async (c) => {
     await chats.remove(c.req.param('id'));
     return c.json({ ok: true });
+  });
+
+  // Images attached to chat messages: uploaded when attached, sent to the model by id with each question.
+  app.post('/api/chat-images', async (c) => {
+    const size = Number(c.req.header('Content-Length') ?? 0);
+    if (size > MAX_IMAGE_BYTES) return c.json({ error: 'That image is too big (5 MB at most).' }, 413);
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    if (bytes.byteLength > MAX_IMAGE_BYTES) return c.json({ error: 'That image is too big (5 MB at most).' }, 413);
+    const img = await chats.saveImage(bytes);
+    return img ? c.json(img) : c.json({ error: 'Attach a PNG, JPEG, WebP, or GIF image.' }, 415);
+  });
+  app.get('/api/chat-images/:id', async (c) => {
+    const hit = await chats.readImage(c.req.param('id'));
+    if (!hit) return c.json({ error: 'Image not found.' }, 404);
+    // Ids are never reused, so the browser can keep a copy.
+    return c.body(new Uint8Array(hit.bytes), 200, {
+      'Content-Type': hit.mediaType,
+      'Cache-Control': 'private, max-age=31536000, immutable',
+      'X-Content-Type-Options': 'nosniff',
+    });
   });
 
   // Moves one item to a character or the vault. The item's real owner comes from the server's own
