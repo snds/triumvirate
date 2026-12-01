@@ -607,11 +607,82 @@ button.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
 .agent__log { overflow-y: auto; padding: var(--agent-inset); display: flex; flex-direction: column; gap: var(--space-2); }
 .agent__starters { display: grid; gap: var(--space-2); }
 .agent__starters .button { text-align: left; }
-.agent__form { display: flex; gap: var(--space-2); padding: var(--space-3) var(--agent-inset); border-top: 1px solid var(--border-subtle); }
-/* The field takes every pixel beside Send at any panel width; the shared .search cap is for toolbars. */
-.agent__form .search { flex: 1; min-width: 0; max-width: none; }
+/* Composer: one rounded field holding attachments, the growing text box, and a tool row. */
+.composer { padding: var(--space-3) var(--agent-inset); border-top: 1px solid var(--border-subtle); }
+.composer__field {
+  display: grid; gap: var(--space-1);
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);
+  background: var(--surface-page);
+  transition: border-color var(--motion-fast) var(--motion-move);
+}
+.composer__field:focus-within { border-color: var(--border-strong); }
+.composer__input {
+  display: block; width: 100%; min-height: var(--size-24); max-height: 40vh;
+  padding: var(--space-1) var(--space-2); border: 0; resize: none; overflow-y: auto;
+  background: none; color: var(--text-primary);
+  font: inherit; font-size: var(--input-font-size); line-height: var(--leading-normal);
+}
+.composer__input:focus { outline: none; }
+.composer__input::placeholder { color: var(--text-muted); }
+.composer__bar { display: flex; align-items: center; gap: var(--space-1); }
+.composer__bar .icon-button { width: var(--size-36); height: var(--size-36); border-radius: var(--radius-pill); }
+.composer__hint { flex: 1; min-width: 0; font-size: var(--font-size-11); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.composer__hint.is-note { color: var(--status-warning-text); white-space: normal; }
+/* Touch keyboards have no Shift: Return makes a new line there, so the hint would be wrong. */
+@media (pointer: coarse) { .composer__hint:not(.is-note) { visibility: hidden; } }
+.composer__send {
+  display: grid; place-items: center; flex: none;
+  width: var(--size-36); height: var(--size-36); padding: 0;
+  border: 0; border-radius: var(--radius-pill);
+  background: var(--accent); color: var(--on-accent); cursor: pointer;
+  transition: background var(--motion-fast) var(--motion-move), opacity var(--motion-fast) var(--motion-move);
+}
+.composer__send:hover:not(:disabled) { background: var(--accent-hover); }
+.composer__send:disabled { opacity: 0.35; cursor: default; }
+.composer__send:focus-visible { outline: none; box-shadow: var(--ring-focus); }
+.composer__send--stop { background: var(--text-primary); color: var(--surface-page); }
+.composer__send--stop:hover:not(:disabled) { background: var(--text-secondary); }
+.composer__send--stop .icon { font-variation-settings: 'FILL' 1; }
+.composer__files { list-style: none; margin: 0; padding: var(--space-1) var(--space-1) 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.composer__file { position: relative; width: var(--size-56); height: var(--size-56); border-radius: var(--radius-md); background: var(--surface-raised); }
+.composer__file img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; border: 1px solid var(--border-subtle); }
+.composer__file.is-error img { opacity: 0.4; border-color: var(--danger); }
+.composer__file-state { position: absolute; inset: 0; display: grid; place-items: center; border-radius: inherit; background: color-mix(in srgb, var(--surface-page) 45%, transparent); color: var(--status-warning-text); }
+.composer__file-remove {
+  position: absolute; top: calc(-1 * var(--space-1)); right: calc(-1 * var(--space-1));
+  display: grid; place-items: center; width: var(--size-18); height: var(--size-18); padding: 0;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-pill);
+  background: var(--surface-raised); color: var(--text-secondary); cursor: pointer;
+}
+.composer__file-remove .icon { font-size: var(--font-size-13); }
+.composer__file-remove:hover { color: var(--text-primary); background: var(--surface-hover); }
+/* Touch: the remove target grows to a comfortable size without changing the look. */
+@media (pointer: coarse) { .composer__file-remove::after { content: ''; position: absolute; inset: -12px; } }
+
+/* File drop: the whole panel takes screenshots. */
+.agent__drop {
+  position: absolute; inset: var(--space-2); z-index: 2;
+  display: grid; place-content: center; justify-items: center; gap: var(--space-2);
+  border: 2px dashed var(--accent); border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--surface-panel) 88%, transparent);
+  color: var(--text-primary); font: var(--type-label); pointer-events: none;
+}
+.agent__drop .icon { font-size: var(--font-size-32); color: var(--accent); }
+
 .bubble { padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); white-space: pre-wrap; max-width: 92%; }
-.bubble--user { align-self: flex-end; background: var(--surface-hover); }
+.bubble--user { align-self: flex-end; background: var(--surface-hover); display: grid; gap: var(--space-1); }
+.bubble p, .bubble ul, .bubble ol { margin: 0; }
+.bubble ul, .bubble ol { padding-left: var(--space-5); white-space: normal; }
+.bubble li + li { margin-top: var(--space-0-5); }
+.bubble__images { display: flex; flex-wrap: wrap; gap: var(--space-1); justify-content: flex-end; }
+.bubble__images img { display: block; max-width: 160px; max-height: 120px; border-radius: var(--radius-sm); object-fit: cover; }
+.reply__stopped { display: inline-flex; align-items: center; gap: var(--space-1); margin: var(--space-1) 0 0; font-size: var(--font-size-12); color: var(--text-muted); }
+.reply__stopped .icon { font-size: var(--font-size-14); }
+/* The saved-chats tally sits on the corner of the Past chats button. */
+.agent__tools .icon-button { position: relative; }
+.agent__count { position: absolute; top: 0; right: -2px; pointer-events: none; }
+.agent__archive-toggle { margin: var(--space-2) var(--space-3) 0; }
 
 /* Assistant replies: full width, rendered Markdown */
 .reply { align-self: stretch; min-width: 0; }
@@ -1213,7 +1284,6 @@ button, a, label, summary, select, [role='button'] { touch-action: manipulation;
   .rolls__check input { width: 20px; height: 20px; }
   .rolls__filter summary { display: flex; align-items: center; min-height: var(--control-size); }
   .rolls__panel-tab { width: var(--control-size); height: var(--control-size); }
-  .agent__form .button { min-width: 64px; justify-content: center; }
   /* Delete buttons in past chats can't hide behind hover on a touch screen. */
   .chat-list__item .icon-button { opacity: 1; }
 }
@@ -1561,7 +1631,7 @@ button, a, label, summary, select, [role='button'] { touch-action: manipulation;
   }
   .agent__resize { display: none; }
   .agent__header { padding: var(--space-2) var(--space-2) var(--space-2) var(--agent-inset); }
-  .agent__form { padding: var(--space-2) var(--agent-inset) calc(var(--space-2) + var(--safe-bottom)); }
+  .composer { padding: var(--space-2) var(--agent-inset) calc(var(--space-2) + var(--safe-bottom)); }
   .md { font-size: var(--font-size-14); }
 
   /* Rolls: the options rail becomes a bottom sheet opened from a toolbar. */

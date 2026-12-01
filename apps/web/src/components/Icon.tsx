@@ -87,6 +87,10 @@ const GLYPHS = {
   cloudOff: 'cloud_off',
   week: 'calendar_view_week',
   modifier: 'tune',
+  attachImage: 'add_photo_alternate',
+  stop: 'stop',
+  archive: 'archive',
+  unarchive: 'unarchive',
 } as const;
 
 export type IconName = keyof typeof GLYPHS;

@@ -26,9 +26,18 @@ export interface Inventory {
   offline?: boolean;
 }
 
+/** A picture attached to a chat message, stored on the server (see /api/chat-images). */
+export interface ChatImage {
+  id: string;
+  mediaType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
+}
+
 export interface ChatTurn {
   role: 'user' | 'assistant';
   content: string;
+  images?: ChatImage[];
+  /** The answer was stopped before it finished. */
+  stopped?: boolean;
 }
 
 /**
@@ -140,11 +149,12 @@ export type AgentEvent =
   | { type: 'error'; message: string };
 
 /** Streams the agent's progress as newline-delimited JSON events. */
-export async function streamAgent(messages: ChatTurn[], onEvent: (e: AgentEvent) => void): Promise<void> {
+export async function streamAgent(messages: ChatTurn[], onEvent: (e: AgentEvent) => void, signal?: AbortSignal): Promise<void> {
   const res = await fetch('/api/agent', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ messages }),
+    signal,
   });
   if (!res.ok || !res.body) {
     const body = await res.json().catch(() => ({}));
@@ -169,6 +179,7 @@ export interface ChatSummary {
   title: string;
   updatedAt: string;
   turnCount: number;
+  archived?: boolean;
 }
 
 export const listChats = async (): Promise<ChatSummary[]> => json(await fetch('/api/chats'));
@@ -178,6 +189,13 @@ export const saveChat = async (id: string, turns: ChatTurn[]): Promise<ChatSumma
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ turns }),
 }));
+export const archiveChat = async (id: string, archived: boolean): Promise<ChatSummary> => json(await fetch(`/api/chats/${encodeURIComponent(id)}`, {
+  method: 'PATCH',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ archived }),
+}));
+export const uploadChatImage = async (blob: Blob): Promise<ChatImage> => json(await fetch('/api/chat-images', { method: 'POST', headers: { 'Content-Type': blob.type }, body: blob }));
+export const chatImageUrl = (id: string) => `/api/chat-images/${encodeURIComponent(id)}`;
 export const deleteChat = async (id: string): Promise<void> => { await fetch(`/api/chats/${encodeURIComponent(id)}`, { method: 'DELETE' }); };
 /** A fresh chat id: time first, so ids sort by when the chat began. */
 export const newChatId = () => `chat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;

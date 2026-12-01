@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTools, enrichBuilds, serverToolStatus, type AgentContext } from './agent.ts';
+import { buildTools, enrichBuilds, serverToolStatus, toMessages, type AgentContext, type ChatImage } from './agent.ts';
 
 const ctx: AgentContext = {
   displayName: 'Guardian',
@@ -101,4 +101,23 @@ test('server tool status names the search or the site', () => {
   assert.equal(serverToolStatus({ name: 'web_fetch', json: '{"url":"https://www.light.gg/db/items/1"}' }), 'Reading light.gg');
   assert.equal(serverToolStatus({ name: 'web_search', json: '{"que' }), 'Searching the web');
   assert.equal(serverToolStatus({ name: 'code_execution', json: '{}' }), 'Sorting through search results');
+});
+
+test('sends attached screenshots as image blocks, newest first within the limit', async () => {
+  const img = (id: string) => ({ id, mediaType: 'image/png' as const });
+  const load = async (i: ChatImage) => (i.id === 'img-missing' ? undefined : { data: `b64-${i.id}`, mediaType: i.mediaType });
+  const old = Array.from({ length: 8 }, (_, n) => img(`img-old${n}`));
+  const msgs = await toMessages([
+    { role: 'user', content: 'first', images: old },
+    { role: 'assistant', content: 'ok' },
+    { role: 'user', content: '', images: [img('img-new'), img('img-missing')] },
+  ], load);
+  assert.equal(msgs[1]!.content, 'ok');
+  const last = msgs[2]!.content as { type: string; text?: string; source?: { data: string } }[];
+  assert.equal(last[0]!.source!.data, 'b64-img-new');
+  // A blank message with a picture still asks something; a lost file is mentioned, not dropped silently.
+  assert.match(last.at(-1)!.text!, /A screenshot was attached here earlier\.\]\nWhat do you see/);
+  const first = msgs[0]!.content as { type: string; text?: string }[];
+  assert.equal(first.filter((b) => b.type === 'image').length, 7); // 8 total, the newest one used a slot
+  assert.match(first.at(-1)!.text!, /^\[A screenshot was attached/);
 });
