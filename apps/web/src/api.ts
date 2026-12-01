@@ -146,7 +146,9 @@ export type AgentEvent =
   | { type: 'status'; text: string }
   | { type: 'text'; delta: string }
   | { type: 'done'; text: string }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string }
+  /** The agent changed gear or loadouts. */
+  | { type: 'changed' };
 
 /** Streams the agent's progress as newline-delimited JSON events. */
 export async function streamAgent(messages: ChatTurn[], onEvent: (e: AgentEvent) => void, signal?: AbortSignal): Promise<void> {

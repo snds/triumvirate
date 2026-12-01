@@ -38,8 +38,10 @@ export interface ChatStatus {
 }
 
 // The floating chat. Stays mounted while hidden so the conversation survives toggling.
-export function AgentPanel({ enabled, open, about, onClose, onStatus, width, onWidth, onConnect }: {
+export function AgentPanel({ enabled, open, about, onClose, onStatus, width, onWidth, onConnect, onGearChanged }: {
   enabled: boolean; open: boolean; width: number; onWidth: (w: number) => void;
+  /** The agent moved, equipped, or changed gear; the app reloads the inventory. */
+  onGearChanged?: () => void;
   /** Opens Settings at Agents, where Claude or an API key can be connected. */
   onConnect?: () => void;
   onClose: () => void;
@@ -52,7 +54,7 @@ export function AgentPanel({ enabled, open, about, onClose, onStatus, width, onW
   const composer = useRef<ComposerHandle>(null);
   // The open conversation, remembered so a reload picks up where you left off.
   const [chatId, setChatId] = usePref<string>('chatId', newChatId());
-  const { turns, setTurns, pending, error, setError, busy, send: sendTurn, stop } = useAgentChat(chatId, () => { follow.current = true; });
+  const { turns, setTurns, pending, error, setError, busy, send: sendTurn, stop } = useAgentChat(chatId, () => { follow.current = true; }, onGearChanged);
   const [history, setHistory] = useState<ChatSummary[] | null>(null);
   /** Past chats shows the recent list or the archive. */
   const [showArchived, setShowArchived] = useState(false);

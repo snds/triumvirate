@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTools, enrichBuilds, serverToolStatus, toMessages, type AgentContext, type ChatImage } from './agent.ts';
+import { buildTools, enrichBuilds, serverToolStatus, toMessages, WRITE_TOOLS, type AgentActions, type AgentContext, type ChatImage } from './agent.ts';
 
 const ctx: AgentContext = {
   displayName: 'Guardian',
@@ -120,4 +120,42 @@ test('sends attached screenshots as image blocks, newest first within the limit'
   const first = msgs[0]!.content as { type: string; text?: string }[];
   assert.equal(first.filter((b) => b.type === 'image').length, 7); // 8 total, the newest one used a slot
   assert.match(first.at(-1)!.text!, /^\[A screenshot was attached/);
+});
+
+test('gear tools: call the actions, say what they do, report refusals as data, and flag a change', async () => {
+  const calls: unknown[][] = [];
+  const actions = new Proxy({}, {
+    get: (_, name) => async (...args: unknown[]) => {
+      calls.push([name, ...args]);
+      if (name === 'setMods') throw new Error('Subclass and mod changes only work in orbit.');
+      return { ok: true };
+    },
+  }) as AgentActions;
+  const status: string[] = [];
+  let changed = 0;
+  const tools = buildTools(() => ({ ...ctx, actions }), (s) => status.push(s), () => changed++);
+  const byName = new Map(tools.map((t) => [t.name, t]));
+  // Every tool that changes gear is marked for MCP, and every marked name is a real tool.
+  for (const name of WRITE_TOOLS) assert.ok(byName.has(name), name);
+
+  const eq = await byName.get('equip_items')!.run({ ids: ['6917529123456789'], characterId: 'c1' } as never);
+  assert.deepEqual(JSON.parse(eq as string), { ok: true });
+  assert.deepEqual(calls[0], ['equip', ['6917529123456789'], 'c1']);
+  assert.match(status.at(-1)!, /Equipping .* on your Warlock/);
+  assert.equal(changed, 1);
+
+  const mods = await byName.get('set_mods')!.run({ id: '1', mods: ['Grenade Mod'] } as never);
+  assert.match(JSON.parse(mods as string).error, /orbit/);
+
+  await byName.get('list_loadouts')!.run({} as never);
+  assert.equal(changed, 1, 'reading loadouts changes nothing');
+
+  // Without actions (tests, read-only callers) the tools say so instead of throwing.
+  const readOnly = buildTools(() => ctx).find((t) => t.name === 'set_subclass')!;
+  assert.match(JSON.parse(await readOnly.run({ characterId: 'c1', setup: {} } as never) as string).error, /isn't available/);
+});
+
+test('inventory_summary gives character ids, which the gear tools need', async () => {
+  const out = JSON.parse(await buildTools(() => ctx).find((t) => t.name === 'inventory_summary')!.run({} as never) as string);
+  assert.equal(out.characters[0].id, 'c1');
 });

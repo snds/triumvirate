@@ -11,7 +11,7 @@ export interface Pending {
 /** What Stop hands back when nothing was written yet, so the question can go back in the composer. */
 export interface Unsent { text: string; images: ChatImage[] }
 
-export function useAgentChat(chatId: string, onStart?: () => void) {
+export function useAgentChat(chatId: string, onStart?: () => void, onChanged?: () => void) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [pending, setPending] = useState<Pending | null>(null);
   const [error, setError] = useState('');
@@ -22,6 +22,8 @@ export function useAgentChat(chatId: string, onStart?: () => void) {
   chatRef.current = chatId;
   const onStartRef = useRef(onStart);
   onStartRef.current = onStart;
+  const onChangedRef = useRef(onChanged);
+  onChangedRef.current = onChanged;
   const busyRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   /** Text streamed so far, kept outside state so Stop can read it synchronously. */
@@ -43,6 +45,8 @@ export function useAgentChat(chatId: string, onStart?: () => void) {
     const abort = new AbortController();
     abortRef.current = abort;
     let final = '';
+    // The agent equipped or moved something: reload the gear once the answer is done.
+    let changed = false;
     // Text arrives in many tiny chunks; collect them and render at most once per frame.
     let buffered = '';
     let frame = 0;
@@ -60,6 +64,7 @@ export function useAgentChat(chatId: string, onStart?: () => void) {
           partialRef.current += e.delta;
           if (!frame) frame = requestAnimationFrame(flush);
         } else if (e.type === 'done') final = e.text;
+        else if (e.type === 'changed') changed = true;
         else if (e.type === 'error') throw new Error(e.message);
       }, abort.signal);
       if (final) {
@@ -90,6 +95,7 @@ export function useAgentChat(chatId: string, onStart?: () => void) {
       if (abortRef.current === abort) abortRef.current = null;
       setPending(null);
       busyRef.current = false;
+      if (changed) onChangedRef.current?.();
     }
   }, []);
 

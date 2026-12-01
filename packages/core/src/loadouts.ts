@@ -295,10 +295,10 @@ export interface SavedLoadout {
   name: string;
   /** 0 Titan, 1 Hunter, 2 Warlock, 3 any (weapons only). */
   classType: number;
-  /** One per slot; item hash kept so a missing copy can still be named. */
-  items: { instanceId: string; itemHash: number; bucketHash?: number }[];
+  /** One per slot; item hash kept so a missing copy can still be named. `mods` (names) are put on when applied. */
+  items: { instanceId: string; itemHash: number; bucketHash?: number; mods?: string[] }[];
   notes?: string;
-  /** Subclass setup when saved (Triumvirate shows it; applying it is up to you in game). */
+  /** Subclass setup: super, abilities, aspects, fragments. Applying the loadout sets it too. */
   subclass?: EquippedSubclass;
   /** Artifact perks that were on when saved. Bungie can't change artifact perks, so this is a note. */
   artifact?: ArtifactPerk[];
@@ -406,7 +406,11 @@ export function cleanLoadout(body: unknown): Pick<SavedLoadout, 'name' | 'classT
       !!i && typeof i === 'object' && typeof (i as { instanceId?: unknown }).instanceId === 'string' && /^\d{1,20}$/.test((i as { instanceId: string }).instanceId)
       && Number.isInteger((i as { itemHash?: unknown }).itemHash))
     .slice(0, LOADOUT_BUCKETS.length)
-    .map((i) => ({ instanceId: i.instanceId, itemHash: i.itemHash, ...(Number.isInteger(i.bucketHash) ? { bucketHash: i.bucketHash } : {}) }));
+    .map((i) => {
+      const raw: unknown = (i as { mods?: unknown }).mods;
+      const mods = Array.isArray(raw) ? raw.map((m) => str(m, 80)).filter((m): m is string => !!m).slice(0, 8) : undefined;
+      return { instanceId: i.instanceId, itemHash: i.itemHash, ...(Number.isInteger(i.bucketHash) ? { bucketHash: i.bucketHash } : {}), ...(mods?.length ? { mods } : {}) };
+    });
   if (items.length === 0) return undefined;
   const notes = str(b.notes, 500);
   const subclass = cleanSubclass(b.subclass);
