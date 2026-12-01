@@ -8,7 +8,7 @@ import { getMembershipDataForCurrentUser } from 'bungie-api-ts/user';
 import { equipItem, equipItems, equipLoadout, getDestinyEntityDefinition, getProfile, getPublicMilestones, getVendor, getVendors, insertSocketPlugFree, pullFromPostmaster, setItemLockState, snapshotLoadout, transferItem, updateLoadoutIdentifiers, type DestinyProfileResponse, type DestinyRecordDefinition, type DestinyVendorDefinition, type DestinyVendorsResponse, type DestinyVendorGroupDefinition, type DestinyDestinationDefinition, type DestinyProgressionDefinition } from 'bungie-api-ts/destiny2';
 import Anthropic from '@anthropic-ai/sdk';
 import {
-  applyEquip, applyLock, applyPlug, applyStep, applyPullStack, planCollectPostmaster, appraise, cleanLoadout, planEquip, summarizeGameLoadouts, type ActionStep, type EquipPlan, appraiseCommunity, communityFor, topWeapons, authorizeUrl, planMove, rollOptions, cleanupCandidates, armorKeeps, cleanBuilds, type PopularBuild, farmTargets, decideCleanup, openPicks, planPull, queuedItems, reconcileCleanup, clearedSince, type CleanupAction, type GradeLookup, createHttpClient, exchangeCode, loadManifest, loadRecordTables, recordsScreen, exoticGaps, markDeepsight, suggestBuilds, itemOrnaments, hiddenVendorCategory, type RecordTables, needsRefresh, seasonSummary, trackedProgressions, artifactBoard,
+  applyEquip, equippedAsLoadout, LOADOUT_BUCKETS, planSubclass, planMods, itemModNames, equippedSubclass, type PlugInsert, type SubclassWant, applyLock, applyPlug, applyStep, applyPullStack, planCollectPostmaster, appraise, cleanLoadout, planEquip, summarizeGameLoadouts, type ActionStep, type EquipPlan, appraiseCommunity, communityFor, topWeapons, authorizeUrl, planMove, rollOptions, cleanupCandidates, armorKeeps, cleanBuilds, type PopularBuild, farmTargets, decideCleanup, openPicks, planPull, queuedItems, reconcileCleanup, clearedSince, type CleanupAction, type GradeLookup, createHttpClient, exchangeCode, loadManifest, loadRecordTables, recordsScreen, exoticGaps, markDeepsight, suggestBuilds, itemOrnaments, hiddenVendorCategory, type RecordTables, needsRefresh, seasonSummary, trackedProgressions, artifactBoard,
   refreshTokens, markRecordSeasons, seasonOptions, buildSubclassIndex, withSubclassArt, cosmetics, thisWeek, weekHashes, weekModifierHashes, type EventCardDef, type ThisWeek, type WeekDefs, summarizeAccount, summarizeCharacters, summarizeProfile, vendorWeapons, placeholderSaleHashes, missingSubVendors, mergeVendorResponses, vendorsMissingRolls, type AppraisedItem, type VendorRow, type BungieConfig,
   type ManifestTables, type Tokens, type WishList, buildDigest, digestFacts, digestNotice, type Digest, recentDrops,
   applyWatchCheck, bungieUrl, cleanWantedPerks, findWatchHits, forgetWatch, watchNotice, GRADES, type Grade, type WatchState,
@@ -22,7 +22,7 @@ import { createTrackedStore } from './tracked-store.ts';
 import type { Push } from './push.ts';
 import type { Store, Snapshot } from './store.ts';
 import { createMcp, type McpTool } from './mcp.ts';
-import { buildTools, streamAgent, type AgentCommunity, type AgentContext, type AgentEvent, type ChatTurn } from './agent.ts';
+import { buildTools, streamAgent, WRITE_TOOLS, type AgentActions, type AgentCommunity, type AgentContext, type AgentEvent, type ChatTurn } from './agent.ts';
 import { stream } from 'hono/streaming';
 import { createChatStore, MAX_IMAGE_BYTES, validChatId } from './chats.ts';
 import { createDimReader, describeDimLoadout, findDimLinks } from './dim.ts';
@@ -52,6 +52,8 @@ const COMPONENTS = [
   309, // ItemPlugObjectives (crafted level, kill trackers)
   310, // ItemReusablePlugs (other perks in each column)
 ];
+
+const CLASS_LABEL = ['Titan', 'Hunter', 'Warlock'];
 
 const IMAGE_TYPES: Record<string, string> = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
@@ -294,36 +296,140 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
     return lastView;
   }
 
-  // Triumvirate as an MCP server (see mcp.ts): the chat's read tools, plus move, equip, and lock,
-  // which go through this app's own routes so they get the same checks and queue as the UI.
-  const act = async (path: string, body: unknown) => {
+  // Gear changes for the chat and MCP tools. They go through this app's own routes and functions,
+  // so they get the same checks, queue, and snapshot updates as the UI.
+  const call = async (path: string, body: unknown) => {
     const res = await app.request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const out = (await res.json()) as { error?: string; item?: { name?: string; location?: string }; skipped?: unknown[] };
-    if (out.error) throw new Error(out.error);
-    return out.item ? { ok: true, name: out.item.name, now: out.item.location, skipped: out.skipped } : { ok: true, skipped: out.skipped };
+    const out = (await res.json()) as Record<string, unknown> & { error?: string; signedIn?: boolean };
+    if (out.signedIn === false) throw new Error('Triumvirate isn\'t signed in to Bungie. Open the app and sign in first.');
+    return out;
   };
+  /** Items an action moved or equipped, as name and where they are now (the full rows are too big for the model). */
+  const placed = (list: unknown) => Array.isArray(list)
+    ? (list as AppraisedItem[]).map((i) => ({ id: i.instanceId, name: i.name, where: i.location, equipped: i.equipped || undefined }))
+    : undefined;
+  const tokens = async () => {
+    const t = await validTokens();
+    if (!t) throw new Error('Triumvirate isn\'t signed in to Bungie. Open the app and sign in first.');
+    return t;
+  };
+  const partsToSetup = (s: NonNullable<SavedLoadout['subclass']>) => ({
+    element: s.element, ...Object.fromEntries(Object.entries(s.parts).map(([slot, ps]) => [slot, ps.map((p) => p.name)])),
+  });
+  const agentActions: AgentActions = {
+    async move(id, to) {
+      const out = await call('/api/move', { instanceId: id, to });
+      const item = out.item as AppraisedItem | undefined;
+      return { error: out.error, item: item && { name: item.name, where: item.location } };
+    },
+    async equip(ids, characterId) {
+      const out = await call('/api/equip', { instanceIds: ids, characterId });
+      return { error: out.error, changed: placed(out.items), skipped: out.skipped };
+    },
+    async lock(id, locked) {
+      const out = await call('/api/lock', { instanceId: id, locked });
+      return { error: out.error, locked: (out.item as AppraisedItem | undefined)?.locked };
+    },
+    setSubclass: (characterId, setup) => call('/api/subclass', { characterId, ...setup }),
+    setMods: (id, mods) => call('/api/mods', { instanceId: id, mods }),
+    async listLoadouts(characterId) {
+      const t = await tokens();
+      const { view } = await ready(t);
+      const name = (id: string) => view.items.find((i) => i.instanceId === id);
+      const saved = (await loadouts.list()).map((l) => ({
+        id: l.id, name: l.name, class: CLASS_LABEL[l.classType] ?? 'Any', notes: l.notes,
+        items: l.items.map((i) => ({ id: i.instanceId, name: name(i.instanceId)?.name ?? 'missing (dismantled?)', mods: i.mods })),
+        subclass: l.subclass && partsToSetup(l.subclass),
+      }));
+      const slots = Object.fromEntries(Object.entries(viewCache?.view.gameLoadouts ?? {})
+        .filter(([id]) => !characterId || id === characterId)
+        .map(([id, list]) => [id, list.map((g) => ({
+          slot: g.index + 1, name: g.name, empty: g.empty || undefined,
+          items: g.empty ? undefined : g.items.map((x) => name(x)?.name).filter(Boolean),
+          subclass: g.subclass && partsToSetup(g.subclass),
+        }))]));
+      return { saved, inGame: slots, note: 'inGame is keyed by character id; slots count from 1.' };
+    },
+    async saveLoadout(input) {
+      const t = await tokens();
+      const { snap, view } = await ready(t);
+      let items: SavedLoadout['items'];
+      let classType: number;
+      let sub: SavedLoadout['subclass'];
+      const problems: string[] = [];
+      if (input.fromCharacter) {
+        const ch = view.characters.find((x) => x.id === input.fromCharacter);
+        if (!ch) return { error: 'Unknown character.' };
+        classType = ch.classType;
+        items = equippedAsLoadout(view.items, ch.id).map((i) => {
+          const mods = itemModNames(snap.profile, manifest!, i.instanceId);
+          return mods.length ? { ...i, mods } : i;
+        });
+        sub = equippedSubclass(snap.profile, manifest!, ch.id);
+      } else {
+        const rows = (input.ids ?? []).map((id) => view.items.find((i) => i.instanceId === id));
+        const missing = (input.ids ?? []).filter((_, n) => !rows[n]);
+        if (missing.length) problems.push(`Not found, left out: ${missing.join(', ')}.`);
+        const found = rows.filter((r): r is AppraisedItem => !!r && !!r.bucketHash && LOADOUT_BUCKETS.includes(r.bucketHash));
+        if (!found.length) return { error: 'A loadout needs at least one weapon or armor piece. Pass item ids or fromCharacter.' };
+        const armorClass = found.find((i) => i.itemType === 2 && i.classType !== 3)?.classType;
+        classType = input.class && input.class !== 'Any' ? CLASS_LABEL.indexOf(input.class) : armorClass ?? 3;
+        items = found.map((i) => {
+          const mods = input.mods?.[i.instanceId!]?.filter((m) => typeof m === 'string' && m.trim());
+          return { instanceId: i.instanceId!, itemHash: i.itemHash, bucketHash: i.bucketHash, ...(mods?.length ? { mods } : {}) };
+        });
+        if (input.subclass) {
+          // Names are checked against a character of the class, so the saved setup is real.
+          const ch = view.characters.find((x) => x.classType === classType);
+          if (!ch) problems.push('No character of that class to check the subclass against, so it wasn\'t saved.');
+          else {
+            const plan = planSubclass(snap.profile, manifest!, ch.id, input.subclass);
+            if ('error' in plan) problems.push(plan.error);
+            else {
+              problems.push(...plan.problems);
+              sub = {
+                name: plan.name, element: plan.element,
+                parts: Object.fromEntries(Object.entries(plan.result).map(([slot, names]) => [slot, names.map((n) => {
+                  const p = subclass?.byName.get(n.toLowerCase());
+                  return { name: n, ...(p?.icon ? { icon: p.icon } : {}), ...(p?.description ? { description: p.description } : {}) };
+                })])),
+              };
+            }
+          }
+        }
+      }
+      const data = cleanLoadout({ name: input.name, classType, items, notes: input.notes, subclass: sub });
+      if (!data) return { error: 'That loadout needs a name and at least one item.' };
+      const saved = input.replaceId ? await loadouts.update(input.replaceId, { notes: undefined, subclass: undefined, artifact: undefined, ...data }) : await loadouts.create(data);
+      if (!saved) return { error: 'No loadout with that id to replace.' };
+      return { saved: { id: saved.id, name: saved.name, class: CLASS_LABEL[saved.classType] ?? 'Any', items: saved.items.length, subclass: saved.subclass?.name, withMods: saved.items.filter((i) => i.mods).length }, problems: problems.length ? problems : undefined };
+    },
+    async applyLoadout(id, characterId) {
+      const t = await tokens();
+      const loadout = await loadouts.get(id);
+      if (!loadout) return { error: 'No loadout with that id. list_loadouts shows them.' };
+      const out = await applyLoadout(t, loadout, characterId);
+      const b = out.body as Record<string, unknown>;
+      return { error: b.error, changed: placed(b.items), skipped: b.skipped, subclass: b.subclass, mods: b.mods };
+    },
+    equipGameLoadout: (characterId, slot) => call('/api/game-loadouts/equip', { characterId, index: slot - 1 }),
+    async saveGameLoadout(characterId, slot, name) {
+      const t = await tokens();
+      await ready(t);
+      const current = viewCache?.view.gameLoadouts[characterId]?.[slot - 1];
+      let nameHash = current?.nameHash;
+      if (name) {
+        const names = manifest?.loadoutStyles?.names ?? [];
+        const hit = names.find((n) => n.name.toLowerCase() === name.toLowerCase().trim());
+        if (!hit) return { error: `The game only allows its own loadout names. Pick one of: ${names.map((n) => n.name).join(', ')}.` };
+        nameHash = hit.hash;
+      }
+      return call('/api/game-loadouts/save', { characterId, index: slot - 1, nameHash, colorHash: current?.colorHash, iconHash: current?.iconHash });
+    },
+  };
+
+  // Triumvirate as an MCP server (see mcp.ts): the chat's tools, gear changes included, plus the artifact.
   const actionTools: McpTool[] = [
-    {
-      name: 'move_item',
-      readOnly: false,
-      description: 'Move one item (by instance id from the item tools) to a character id or "vault". Pulls from the postmaster and routes through the vault as needed.',
-      input_schema: { type: 'object', properties: { id: { type: 'string' }, to: { type: 'string', description: 'A character id from inventory_summary, or "vault".' } }, required: ['id', 'to'], additionalProperties: false },
-      run: (({ id, to }: { id: string; to: string }) => act('/api/move', { instanceId: id, to })) as McpTool['run'],
-    },
-    {
-      name: 'equip_items',
-      readOnly: false,
-      description: 'Equip one or more items (instance ids) on a character, moving them there first if needed. Up to 12 at once, e.g. a full build.',
-      input_schema: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' }, maxItems: 12 }, characterId: { type: 'string' } }, required: ['ids', 'characterId'], additionalProperties: false },
-      run: (({ ids, characterId }: { ids: string[]; characterId: string }) => act('/api/equip', { instanceIds: ids, characterId })) as McpTool['run'],
-    },
-    {
-      name: 'set_lock',
-      readOnly: false,
-      description: 'Lock or unlock one item (instance id) so it can\'t be dismantled by accident.',
-      input_schema: { type: 'object', properties: { id: { type: 'string' }, locked: { type: 'boolean' } }, required: ['id', 'locked'], additionalProperties: false },
-      run: (({ id, locked }: { id: string; locked: boolean }) => act('/api/lock', { instanceId: id, locked })) as McpTool['run'],
-    },
     {
       name: 'season_artifact',
       description: 'The season pass rank, the seasonal artifact (power bonus, perk points earned), and every artifact perk by column for each character (or one character id): what each perk does, which are on, and which columns are unlocked. Bungie can\'t switch artifact perks from outside the game, so this is read-only.',
@@ -347,7 +453,8 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
     dataDir: store.dataDir,
     tools: async () => {
       if (!(await ensureView())) throw new Error('Triumvirate isn\'t signed in to Bungie. Open the app and sign in first.');
-      return [...(buildTools(() => lastView!) as unknown as McpTool[]), ...actionTools];
+      const tools = (buildTools(() => lastView!) as unknown as McpTool[]).map((x) => (WRITE_TOOLS.has(x.name) ? { ...x, readOnly: false } : x));
+      return [...tools, ...actionTools];
     },
   }));
 
@@ -488,6 +595,120 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
       if (applied) body.error = `${applied} of ${plugs.length} perks changed, then: ${error}`;
       return { status: 409 as const, body };
     });
+    return c.json(out.body, out.status);
+  });
+
+  // ── Subclass setups and mods (Bungie's free plug insert, like DIM) ──
+  // Bungie asks for half a second between inserts and only takes them in orbit, a social space,
+  // or offline. A refused plug gets one more try after the rest, since a mod that didn't fit the
+  // energy often fits once the others are swapped.
+  async function insertPlugs(
+    http: ReturnType<typeof createHttpClient>, snap: Snapshot, instanceId: string, characterId: string, inserts: PlugInsert[],
+  ) {
+    const done: PlugInsert[] = [];
+    let failed: { insert: PlugInsert; error: string }[] = [];
+    const tryOne = async (p: PlugInsert) => {
+      if (done.length || failed.length) await pause(500);
+      try {
+        await insertSocketPlugFree(http, {
+          plug: { socketIndex: p.socketIndex, socketArrayType: 0, plugItemHash: p.plugHash },
+          itemId: instanceId, characterId, membershipType: snap.membershipType,
+        } as never);
+        applyPlug(snap.profile, instanceId, p.socketIndex, p.plugHash);
+        done.push(p);
+        return true;
+      } catch (err) {
+        failed.push({ insert: p, error: friendlyPlugError(err) });
+        return false;
+      }
+    };
+    for (const p of inserts) {
+      await tryOne(p);
+      // Location and permission problems fail every plug the same way; stop at the first.
+      if (failed.length && /orbit|permission|slow down/i.test(failed.at(-1)!.error)) return { done, failed: [...failed, ...inserts.slice(inserts.indexOf(p) + 1).map((insert) => ({ insert, error: failed.at(-1)!.error }))] };
+    }
+    if (failed.length && done.length) {
+      const again = failed;
+      failed = [];
+      for (const f of again) await tryOne(f.insert);
+    }
+    return { done, failed };
+  }
+  const describeInserts = (r: { done: PlugInsert[]; failed: { insert: PlugInsert; error: string }[] }) => ({
+    changed: r.done.map((p) => (p.clear ? `removed ${p.name}` : p.name)),
+    failed: r.failed.map((f) => ({ part: f.insert.name, error: f.error })),
+  });
+
+  /** Sets a character's subclass by names: element, super, abilities, aspects, fragments. */
+  function setSubclass(t: Tokens, characterId: string, body: SubclassWant) {
+    const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 8) : undefined);
+    const one = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : undefined);
+    const want: SubclassWant = {
+      element: one(body.element), super: one(body.super), grenade: one(body.grenade), melee: one(body.melee),
+      classAbility: one(body.classAbility), movement: one(body.movement), aspects: list(body.aspects), fragments: list(body.fragments),
+    };
+    return queued(async () => {
+      const { snap, http } = await ready(t);
+      const plan = planSubclass(snap.profile, manifest!, characterId, want);
+      if ('error' in plan) return { status: 400 as const, body: { error: plan.error } };
+      snapVersion++;
+      if (plan.equip) {
+        try {
+          await equipItem(http, { itemId: plan.instanceId, characterId: characterId, membershipType: snap.membershipType });
+          applyEquip(snap.profile, characterId, plan.instanceId);
+          await pause(500);
+        } catch (err) {
+          return { status: 409 as const, body: { error: friendlyMoveError(err), problems: plan.problems } };
+        }
+      }
+      const r = await insertPlugs(http, snap, plan.instanceId, characterId, plan.inserts);
+      await store.saveSnapshot(snap);
+      await buildView(snap);
+      const failed = r.failed.length > 0;
+      return {
+        status: failed && !r.done.length && !plan.equip ? 409 as const : 200 as const,
+        body: { subclass: plan.name, equipped: plan.equip || undefined, ...describeInserts(r), problems: plan.problems, setup: plan.result, error: failed ? r.failed[0]!.error : undefined },
+      };
+    });
+  }
+  app.post('/api/subclass', async (c) => {
+    const t = await validTokens();
+    if (!t) return c.json({ signedIn: false }, 401);
+    const body = (await c.req.json().catch(() => ({}))) as SubclassWant & { characterId?: string };
+    if (!body.characterId) return c.json({ error: 'Say which character.' }, 400);
+    const out = await setSubclass(t, body.characterId, body);
+    return c.json(out.body, out.status);
+  });
+
+  /** Sets the mods on one armor piece or weapon by names; the list is the item's full set of mods. */
+  function setMods(t: Tokens, instanceId: string, mods: string[]) {
+    const body = { instanceId };
+    return queued(async () => {
+      const { snap, view, http } = await ready(t);
+      const item = view.items.find((i) => i.instanceId === body.instanceId);
+      if (!item) return { status: 404 as const, body: { error: 'That item isn\'t there anymore. Refresh and try again.' } };
+      // Bungie wants a character even for vault items; any of yours works.
+      const characterId = item.owner !== 'vault' ? item.owner : view.characters[0]?.id;
+      if (!characterId) return { status: 400 as const, body: { error: 'No character found to act through.' } };
+      const plan = planMods(snap.profile, manifest!, body.instanceId!, mods, characterId);
+      if (!plan.inserts.length) return { status: plan.problems.length ? 400 as const : 200 as const, body: { item: item.name, changed: [], failed: [], problems: plan.problems, mods: itemModNames(snap.profile, manifest!, body.instanceId!), error: plan.problems[0] } };
+      snapVersion++;
+      const r = await insertPlugs(http, snap, body.instanceId!, characterId, plan.inserts);
+      await store.saveSnapshot(snap);
+      await buildView(snap);
+      return {
+        status: r.failed.length && !r.done.length ? 409 as const : 200 as const,
+        body: { item: item.name, ...describeInserts(r), problems: plan.problems, mods: itemModNames(snap.profile, manifest!, body.instanceId!), error: r.failed[0]?.error },
+      };
+    });
+  }
+  app.post('/api/mods', async (c) => {
+    const t = await validTokens();
+    if (!t) return c.json({ signedIn: false }, 401);
+    const body = (await c.req.json().catch(() => ({}))) as { instanceId?: string; mods?: unknown };
+    const mods = Array.isArray(body.mods) ? body.mods.filter((x): x is string => typeof x === 'string' && !!x.trim()).slice(0, 8) : undefined;
+    if (!body.instanceId || !mods) return c.json({ error: 'Say which item and which mods.' }, 400);
+    const out = await setMods(t, body.instanceId, mods);
     return c.json(out.body, out.status);
   });
 
@@ -1242,6 +1463,10 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
     if (!validLoadoutId(id)) return c.json({ error: 'Bad loadout id.' }, 400);
     const data = cleanLoadout(await c.req.json().catch(() => undefined));
     if (!data) return c.json({ error: 'A loadout needs a name, a class, and at least one item.' }, 400);
+    // The loadout editor doesn't know about mods yet: an item sent back without them keeps its saved ones.
+    const before = await loadouts.get(id);
+    const modsOf = new Map((before?.items ?? []).filter((i) => i.mods).map((i) => [i.instanceId, i.mods!]));
+    data.items = data.items.map((i) => (i.mods || !modsOf.has(i.instanceId) ? i : { ...i, mods: modsOf.get(i.instanceId) }));
     // PUT replaces: anything left out (notes, subclass, artifact) is cleared.
     const saved = await loadouts.update(id, { notes: undefined, subclass: undefined, artifact: undefined, ...data });
     return saved ? c.json(saved) : c.json({ error: 'Loadout not found.' }, 404);
@@ -1252,7 +1477,39 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
     await loadouts.remove(id);
     return c.json({ ok: true });
   });
-  // Puts a saved loadout on a character: moves what's elsewhere, then equips it all at once.
+  /**
+   * Puts a saved loadout on a character: moves what's elsewhere and equips it all at once, then sets
+   * its subclass setup and each item's mods. Stops after the gear when the gear fails.
+   */
+  async function applyLoadout(t: Tokens, loadout: SavedLoadout, characterId: string) {
+    const out = await runPlan(t, (view, account) => {
+      const ch = view.characters.find((x) => x.id === characterId);
+      if (!ch) return { steps: [], skipped: [{ instanceId: '', reason: 'Unknown character.' }] };
+      if (loadout.classType !== 3 && loadout.classType !== ch.classType) return { steps: [], skipped: [{ instanceId: '', reason: `This loadout is for another class, not a ${ch.className}.` }] };
+      return planEquip(loadout.items.map((i) => i.instanceId), characterId, view.items, view.characters, account);
+    });
+    if (out.body.error) return out;
+    const extra: { subclass?: unknown; mods?: unknown[] } = {};
+    let error: string | undefined;
+    const s = loadout.subclass;
+    if (s && Object.keys(s.parts).length) {
+      const first = (slot: string) => s.parts[slot]?.[0]?.name;
+      const names = (slot: string) => s.parts[slot]?.map((p) => p.name);
+      const r = await setSubclass(t, characterId, {
+        element: s.element || undefined, super: first('supers'), grenade: first('grenades'), melee: first('melee'),
+        classAbility: first('class_abilities'), movement: first('movement'), aspects: names('aspects'), fragments: names('fragments'),
+      });
+      extra.subclass = r.body;
+      error ??= r.body.error;
+    }
+    for (const i of loadout.items.filter((x) => x.mods?.length)) {
+      // A mod that won't go on is reported, never a reason to skip the rest.
+      const r = await setMods(t, i.instanceId, i.mods!);
+      (extra.mods ??= []).push(r.body);
+      error ??= r.body.error;
+    }
+    return { status: out.status, body: { ...out.body, ...extra, error } };
+  }
   app.post('/api/loadouts/:id/apply', async (c) => {
     const t = await validTokens();
     if (!t) return c.json({ signedIn: false }, 401);
@@ -1260,12 +1517,7 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
     if (!loadout) return c.json({ error: 'Loadout not found.' }, 404);
     const { characterId } = (await c.req.json().catch(() => ({}))) as { characterId?: string };
     if (!characterId) return c.json({ error: 'Say which character.' }, 400);
-    const out = await runPlan(t, (view, account) => {
-      const ch = view.characters.find((x) => x.id === characterId);
-      if (!ch) return { steps: [], skipped: [{ instanceId: '', reason: 'Unknown character.' }] };
-      if (loadout.classType !== 3 && loadout.classType !== ch.classType) return { steps: [], skipped: [{ instanceId: '', reason: `This loadout is for another class, not a ${ch.className}.` }] };
-      return planEquip(loadout.items.map((i) => i.instanceId), characterId, view.items, view.characters, account);
-    });
+    const out = await applyLoadout(t, loadout, characterId);
     return c.json(out.body, out.status);
   });
 
@@ -1344,7 +1596,7 @@ export function createApp(cfg: BungieConfig, store: Store, deps: AppDeps) {
       subclass = buildSubclassIndex(manifest!);
       subclassFor = manifest!.version;
     }
-    lastView = { displayName: snap.displayName, characters, items, cleanup, subclass, itemSets, community: agentCommunity };
+    lastView = { displayName: snap.displayName, characters, items, cleanup, subclass, itemSets, community: agentCommunity, actions: agentActions };
     const view = { characters, account, items, cleanup, keeps, gameLoadouts, loadoutStyles: manifest!.loadoutStyles, itemSets, modes: manifest!.modes };
     viewCache = { key, list, view };
     return view;
@@ -1695,6 +1947,17 @@ export function friendlyMoveError(err: unknown): string {
   if (code === 1656) return 'That item is equipped, so it can\'t do that right now.';
   if (code === 31 || code === 36) return 'Bungie asked us to slow down. Wait a moment and try again.';
   return msg;
+}
+
+/** Bungie's errors for a subclass or mod change, worded for people. */
+export function friendlyPlugError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  const m = /Bungie API error (\d+): ([\s\S]*)/.exec(msg);
+  const code = Number(m?.[1]);
+  if (code === 1634 || code === 1671 || code === 1655 || code === 1663) return 'Subclass and mod changes only work in orbit, in a social space, or while you\'re offline.';
+  if (code === 2108 || code === 31 || code === 36 || code === 1623) return friendlyMoveError(err);
+  if (!m) return msg;
+  return `Bungie refused it: ${m[2]!.trim() || 'no reason given'} (error ${code}).`;
 }
 
 /** Bungie's errors for a perk swap, worded for people; unknown codes keep Bungie's own message. */

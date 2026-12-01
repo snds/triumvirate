@@ -5,7 +5,8 @@
 // OAuth 2.1 sign-in (dynamic client registration + PKCE, as the MCP spec asks):
 //   public:  /mcp, /.well-known/oauth-*, /oauth/register, /oauth/token
 //   gated:   /oauth/authorize, the consent page, which stays behind Access so only you can approve.
-// The tools are the chat's read tools plus move, equip, and lock. Nothing can dismantle or delete gear
+// The tools are the chat's: reading gear, plus moving, equipping, locking, loadouts, subclass setups, and
+// mods. Nothing can dismantle or delete gear
 // (Bungie's API can't), and you can disconnect Claude from Settings at any time.
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -18,7 +19,7 @@ export interface McpTool {
   description?: string;
   input_schema: Record<string, unknown>;
   run: (args: never) => Promise<unknown> | unknown;
-  /** False for tools that change your gear (move, equip, lock); Claude asks before using those. */
+  /** False for tools that change your gear (move, equip, loadouts, subclass, mods); Claude asks before using those. */
   readOnly?: boolean;
 }
 
@@ -142,7 +143,7 @@ export function createMcp(deps: McpDeps) {
       .map((k) => `<input type="hidden" name="${k}" value="${esc(c.req.query(k) ?? '')}">`).join('');
     return c.html(page('Connect Claude to Triumvirate', `
       <p><strong>${esc(r.client.name)}</strong> wants to use your Destiny gear through Triumvirate.</p>
-      <ul><li>See your characters, vault, roll grades, and the cleanup list</li><li>Plan armor builds from what you own</li><li>Move, equip, and lock items when you ask it to</li></ul>
+      <ul><li>See your characters, vault, roll grades, and the cleanup list</li><li>Plan armor builds from what you own</li><li>Move, equip, and lock items, apply loadouts, and set your subclass and mods when you ask it to</li></ul>
       <p class="muted">It can't dismantle or delete anything. You can disconnect it any time in Triumvirate's Settings.</p>
       <form method="post" action="/oauth/authorize">${hidden}
         <button name="decision" value="allow" class="primary">Allow</button>
@@ -215,7 +216,7 @@ export function createMcp(deps: McpDeps) {
           protocolVersion: typeof msg.params?.protocolVersion === 'string' ? msg.params.protocolVersion : PROTOCOL,
           capabilities: { tools: {} },
           serverInfo: { name: 'triumvirate', version: '1.0.0' },
-          instructions: 'One player\'s Destiny 2 gear: characters, items, roll grades, cleanup picks, armor optimizer, and subclass options, plus moving, equipping, and locking items. Only act on gear when the player asks. Use the ids the tools return.',
+          instructions: 'One player\'s Destiny 2 gear: characters, items, roll grades, cleanup picks, armor optimizer, and subclass options, plus moving, equipping, and locking items, saving and applying loadouts, and setting subclass setups and mods. Only act on gear when the player asks. Use the ids the tools return.',
         });
       case 'ping':
         return reply({});

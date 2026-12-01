@@ -690,6 +690,7 @@ export function App() {
         about={about}
         onClose={() => setAgentOpen(false)}
         onStatus={setChatStatus}
+        onGearChanged={retry}
         width={clampChatWidth(chatWidth, windowWidth)}
         onWidth={setChatWidth}
       />
